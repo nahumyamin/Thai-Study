@@ -301,7 +301,7 @@ function PassageCard({ passage, idx, onSelect }) {
           {preview}
         </p>
         <div className="text-[0.63rem] text-muted-foreground/55 flex items-center gap-1 mt-0.5">
-          <span>{passage.questions.length} questions</span>
+          {passage.questions.length > 0 && <span>{passage.questions.length} questions</span>}
           <span className="group-hover:translate-x-0.5 transition-transform">→</span>
         </div>
       </div>
@@ -622,6 +622,7 @@ export default function ReadingPassagesPage({ showPage }) {
       </Card>
 
       {/* Discussion questions */}
+      {passage.questions.length > 0 && (
       <div className="border-t border-border pt-5 mb-8">
         <div className="text-xs font-bold tracking-widest uppercase text-muted-foreground mb-3">
           Discussion questions
@@ -636,6 +637,7 @@ export default function ReadingPassagesPage({ showPage }) {
           </div>
         ))}
       </div>
+      )}
 
       {/* Prev / Next navigation */}
       <div className="flex justify-between gap-3 border-t border-border pt-5">
