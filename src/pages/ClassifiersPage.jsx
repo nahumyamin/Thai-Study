@@ -19,7 +19,7 @@ export default function ClassifiersPage({ showPage }) {
   return (
     <div className="max-w-[1200px] mx-auto px-5 py-8">
       <h1 className="text-3xl font-serif font-normal mb-1">
-        Thai <em className="text-primary not-italic font-medium">Numbers &amp; Classifiers</em>
+        Thai <em className="text-primary-ink not-italic font-medium">Numbers &amp; Classifiers</em>
       </h1>
       <Separator className="mb-4" />
 
@@ -28,11 +28,12 @@ export default function ClassifiersPage({ showPage }) {
         {TABS.map(t => (
           <button
             key={t.id}
+            aria-pressed={tab === t.id}
             onClick={() => setTab(t.id)}
             className={cn(
-              'px-4 py-2 text-sm font-medium border-b-2 -mb-px transition-colors',
+              'px-4 py-2 text-sm font-medium border-b-2 -mb-px -outline-offset-4 transition-colors',
               tab === t.id
-                ? 'border-primary text-foreground'
+                ? 'border-primary-ink text-foreground'
                 : 'border-transparent text-muted-foreground hover:text-foreground'
             )}
           >
@@ -49,7 +50,7 @@ export default function ClassifiersPage({ showPage }) {
 
           {CLASSIFIER_GROUPS.map((group, gi) => (
             <div key={gi} className="mb-8">
-              <div className="text-xs font-semibold tracking-widest uppercase text-muted-foreground py-1 border-b-2 border-foreground mb-3">
+              <div className="text-xs font-semibold text-muted-foreground py-1 border-b-2 border-foreground mb-3">
                 {group.label}
               </div>
               <div className="overflow-x-auto">
@@ -57,7 +58,7 @@ export default function ClassifiersPage({ showPage }) {
                   <thead>
                     <tr>
                       {['Thai', 'Meaning', 'Used for', 'Example'].map(h => (
-                        <th key={h} className="text-left px-3 py-2 text-[0.72rem] font-semibold tracking-widest uppercase text-muted-foreground bg-muted/30 border-b border-border">
+                        <th key={h} className="text-left px-3 py-2 text-xs font-semibold text-muted-foreground bg-muted/30 border-b border-border">
                           {h}
                         </th>
                       ))}
@@ -71,8 +72,8 @@ export default function ClassifiersPage({ showPage }) {
                           {showRomaji && <span className="text-xs italic text-muted-foreground">{item.rom}</span>}
                         </td>
                         <td className="px-3 py-2 align-top font-medium text-foreground">{item.en}</td>
-                        <td className="px-3 py-2 align-top text-muted-foreground text-[0.83rem] leading-relaxed">{item.nouns}</td>
-                        <td className="px-3 py-2 align-top text-[0.82rem] italic text-muted-foreground">{item.example}</td>
+                        <td className="px-3 py-2 align-top text-muted-foreground text-sm leading-relaxed">{item.nouns}</td>
+                        <td className="px-3 py-2 align-top text-sm italic text-muted-foreground">{item.example}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -102,13 +103,13 @@ export default function ClassifiersPage({ showPage }) {
               {DIGITS.map(d => (
                 <Card key={d.arabic} className="rounded-none shadow-none">
                   <CardContent className="flex flex-col items-center text-center gap-0.5 p-2">
-                    <span className="text-primary leading-snug"
+                    <span className="text-primary-ink leading-snug"
                           style={{ fontSize: d.small ? '1.2rem' : '1.75rem' }}>
                       {d.thai}
                     </span>
                     <span className="text-xs font-semibold text-muted-foreground">{d.arabic}</span>
                     <span className="text-base text-foreground">{d.word}</span>
-                    {showRomaji && <span className="text-[0.68rem] italic text-muted-foreground">{d.rom}</span>}
+                    {showRomaji && <span className="text-xs italic text-muted-foreground">{d.rom}</span>}
                   </CardContent>
                 </Card>
               ))}
@@ -126,8 +127,8 @@ export default function ClassifiersPage({ showPage }) {
                     {rule.examples.map((ex, j) => (
                       <div key={j} className="flex flex-col">
                         <span className="text-base text-foreground">{ex.thai}</span>
-                        {showRomaji && <span className="text-[0.7rem] italic text-muted-foreground">{ex.rom}</span>}
-                        <span className="text-[0.78rem] text-muted-foreground">{ex.en}</span>
+                        {showRomaji && <span className="text-xs italic text-muted-foreground">{ex.rom}</span>}
+                        <span className="text-xs text-muted-foreground">{ex.en}</span>
                       </div>
                     ))}
                   </div>
@@ -145,7 +146,7 @@ export default function ClassifiersPage({ showPage }) {
                     <div className="font-semibold text-sm text-foreground mb-1">{card.title}</div>
                     <div className="text-sm text-muted-foreground leading-relaxed mb-1">{card.body}</div>
                     <div className="text-base text-foreground mt-1">{card.ex}</div>
-                    {showRomaji && <div className="text-[0.7rem] italic text-muted-foreground">{card.rom}</div>}
+                    {showRomaji && <div className="text-xs italic text-muted-foreground">{card.rom}</div>}
                   </CardContent>
                 </Card>
               ))}
@@ -157,7 +158,7 @@ export default function ClassifiersPage({ showPage }) {
       {/* Practice CTA */}
       <div className="pt-6 border-t border-border flex items-center justify-between gap-4 flex-wrap">
         <div>
-          <div className="text-xs font-semibold uppercase tracking-widest text-muted-foreground mb-1">Practice this</div>
+          <div className="text-xs font-semibold text-muted-foreground mb-1">Practice this</div>
           <p className="text-sm text-muted-foreground">Quiz yourself on vocabulary using numbers and classifiers.</p>
         </div>
         <Button variant="outline" size="sm" onClick={() => showPage('quiz')} className="shrink-0">

@@ -11,7 +11,7 @@ export default function ConsonantsPage() {
   return (
     <div className="max-w-3xl mx-auto px-5 py-8">
       <h1 className="text-3xl font-serif font-normal mb-1">
-        Thai <em className="text-primary not-italic font-medium">Consonants</em>
+        Thai <em className="text-primary-ink not-italic font-medium">Consonants</em>
       </h1>
       <Separator className="mb-4" />
       <p className="text-sm text-muted-foreground leading-relaxed mb-8">
@@ -30,8 +30,8 @@ export default function ConsonantsPage() {
               <Card key={c.l + c.name} className="rounded-none shadow-none">
                 <CardContent className="flex flex-col items-center text-center gap-0.5 p-2">
                   <span className="text-2xl text-foreground leading-snug">{c.l}</span>
-                  <span className="text-xs font-semibold text-primary">{c.sound}</span>
-                  <span className="text-[0.65rem] italic text-muted-foreground">{c.name}</span>
+                  <span className="text-xs font-semibold text-primary-ink">{c.sound}</span>
+                  <span className="text-xs italic text-muted-foreground">{c.name}</span>
                   <div className="flex items-center gap-1 mt-1 pt-1 border-t border-border w-full justify-center">
                     <span className="font-thai-kanit text-sm text-muted-foreground leading-none">{c.l}</span>
                     <span className="font-thai-noto-sans text-sm text-muted-foreground leading-none">{c.l}</span>

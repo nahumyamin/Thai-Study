@@ -13,6 +13,7 @@
   --color-popover: var(--popover);
   --color-popover-foreground: var(--popover-foreground);
   --color-primary: var(--primary);
+  --color-primary-ink: var(--primary-ink);
   --color-primary-foreground: var(--primary-foreground);
   --color-secondary: var(--secondary);
   --color-secondary-foreground: var(--secondary-foreground);
@@ -41,18 +42,20 @@
     --popover-foreground: hsl(30 8% 8%);
     /* Thai gold accent */
     --primary: hsl(38 72% 50%);
+    /* Gold dark enough to read as text on light surfaces (≥4.5:1) */
+    --primary-ink: hsl(34 85% 30%);
     --primary-foreground: hsl(30 20% 6%);
     --secondary: hsl(38 35% 95%);
     --secondary-foreground: hsl(30 15% 12%);
     --muted: hsl(38 20% 96%);
-    --muted-foreground: hsl(240 4% 40%);
+    --muted-foreground: hsl(30 6% 36%);
     --accent: hsl(38 40% 94%);
     --accent-foreground: hsl(30 15% 12%);
     --destructive: hsl(0 84.2% 60.2%);
     --destructive-foreground: hsl(0 0% 98%);
-    --border: hsl(38 12% 88%);
-    --input: hsl(38 12% 88%);
-    --ring: hsl(38 72% 50%);
+    --border: hsl(38 14% 84%);
+    --input: hsl(38 10% 56%);
+    --ring: hsl(34 85% 34%);
     --radius: 0.5rem;
   }
   [data-theme="dark"] {
@@ -64,33 +67,84 @@
     --popover: hsl(30 4% 13%);
     --popover-foreground: hsl(30 10% 94%);
     --primary: hsl(38 75% 60%);
+    --primary-ink: hsl(38 75% 66%);
     --primary-foreground: hsl(30 20% 6%);
     --secondary: hsl(30 4% 18%);
     --secondary-foreground: hsl(30 10% 86%);
     --muted: hsl(30 4% 16%);
-    --muted-foreground: hsl(30 6% 58%);
+    --muted-foreground: hsl(30 8% 70%);
     --accent: hsl(30 4% 18%);
     --accent-foreground: hsl(30 10% 86%);
     --destructive: hsl(0 55% 50%);
     --destructive-foreground: hsl(0 0% 98%);
-    --border: hsl(30 4% 20%);
-    --input: hsl(30 4% 20%);
+    --border: hsl(30 5% 26%);
+    --input: hsl(30 5% 46%);
     --ring: hsl(38 75% 60%);
   }
   * {
     border-color: var(--border);
   }
   html {
-    font-size: 20px;
+    font-size: 125%; /* 20px by default, and follows the reader's browser text size */
   }
   @media (max-width: 640px) {
-    html { font-size: 18px; }
+    html { font-size: 112.5%; }
   }
+  /* Sticky header is up to two rows; keep focused and linked content clear of it */
+  html { scroll-padding: 7rem 0 1.5rem; }
+  /* Focus lands here only to give keyboard users their place, so no ring */
+  [data-question]:focus { outline: none; }
   body {
     background-color: var(--background);
     color: var(--foreground);
     font-family: 'Sarabun', sans-serif;
+    line-height: 1.6;
   }
+  /* One visible focus style everywhere, independent of component classes */
+  :focus-visible {
+    outline: 3px solid var(--ring);
+    outline-offset: 2px;
+  }
+  /* Thai stacks vowels and tone marks above and below the line */
+  :lang(th) { line-height: 1.7; }
+}
+
+@layer components {
+  /* Floats only when it fits beside the 1200px content column, so it never covers
+     a study control. In em, so zoom and larger text hide it too. */
+  .feedback-fab { display: none; }
+  @media (min-width: 88em) {
+    .feedback-fab { display: flex; }
+    body:has([data-return-bar], [data-question], [data-save-notice]) .feedback-fab { display: none; }
+  }
+  /* Selectable chip: selected = filled + tick icon (added by the component) */
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    min-height: 2.25rem;
+    padding: 0.3rem 0.8rem;
+    border: 1px solid var(--input);
+    border-radius: var(--radius);
+    background: var(--card);
+    color: var(--foreground);
+    font-size: 0.875rem;
+    line-height: 1.4;
+    text-align: left;
+    cursor: pointer;
+    transition: background-color 0.15s, border-color 0.15s;
+  }
+  .chip[aria-pressed="true"] {
+    background: var(--foreground);
+    border-color: var(--foreground);
+    color: var(--background);
+    font-weight: 600;
+  }
+  /* Hover never swaps a selected chip's fill: its text is only readable on it */
+  .chip:hover:not(:disabled) { border-color: var(--foreground); }
+  .chip:not([aria-pressed="true"]):hover:not(:disabled) { background: var(--accent); }
+  .chip[aria-pressed="true"]:hover:not(:disabled) { background: color-mix(in oklab, var(--foreground) 88%, var(--background)); }
+  .chip:disabled { opacity: 0.55; cursor: not-allowed; }
 }
 
 /* Hero tile floating animations */
@@ -140,19 +194,19 @@
 
 /* Card flip animation — cannot be done in Tailwind */
 .card-wrapper {
-  height: 175px;
-  cursor: pointer;
+  min-height: 11rem;
+  display: grid;
 }
 /* 3D context is deferred until first interaction to avoid creating
    hundreds of GPU compositing layers on initial render, which crashes
-   iOS Safari when all 313 cards are visible. */
+   iOS Safari when many cards are visible. */
 .card-wrapper.activated {
   perspective: 900px;
 }
 .card-inner {
   width: 100%;
-  height: 100%;
   position: relative;
+  display: grid;
   transition: transform 0.5s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 .card-wrapper.activated .card-inner {
@@ -161,10 +215,13 @@
 .card-wrapper.flipped .card-inner {
   transform: rotateY(180deg);
 }
+/* Both faces share one grid cell, so the card grows with its content instead
+   of clipping it when text is enlarged. */
 .card-face {
-  position: absolute;
+  grid-area: 1 / 1;
+  position: relative;
   width: 100%;
-  height: 100%;
+  min-width: 0;
 }
 .card-wrapper.activated .card-face {
   backface-visibility: hidden;
@@ -421,4 +478,15 @@
   --c-gold: #b8930a;
   --c-cashcredit: #2a7f8f;
   --c-entrance: #7a4fa3;
+}
+
+/* ── Reduced motion ──────────────────────────────────────────────── */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

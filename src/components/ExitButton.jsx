@@ -8,13 +8,14 @@ import { cn } from '@/lib/utils';
 export default function ExitButton({ onClick, className = '', label = 'Exit' }) {
   return (
     <button
+      type="button"
       onClick={onClick}
       className={cn(
-        'inline-flex items-center gap-1 text-xs font-medium text-muted-foreground',
-        'hover:text-foreground transition-colors bg-transparent border-none cursor-pointer p-0',
+        'inline-flex items-center gap-1 min-h-10 px-2 text-sm font-medium text-muted-foreground',
+        'hover:text-foreground transition-colors cursor-pointer',
         className,
       )}
-      aria-label="Exit to instructions"
+      aria-label={`${label} to the start screen`}
     >
       <span aria-hidden className="text-sm leading-none">←</span> {label}
     </button>

@@ -1,4 +1,5 @@
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useRef } from 'react';
+import { useQuestionFocus } from '@/lib/useQuestionFocus.js';
 import { MONTHS, MONTH_TIPS } from '../data/months.js';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -7,16 +8,11 @@ import { Separator } from '@/components/ui/separator';
 import ExitButton from '@/components/ExitButton';
 import { useRomaji } from '../context/RomajiContext.jsx';
 import { useScrollTopOnChange } from '@/lib/useScrollTopOnChange.js';
+import AnswerFeedback from '@/components/AnswerFeedback.jsx';
+import ChoiceButton from '@/components/ChoiceButton.jsx';
+import { shuffle } from '@/lib/random.js';
 import { cn } from '@/lib/utils';
-
-function shuffle(arr) {
-  const a = [...arr];
-  for (let i = a.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [a[i], a[j]] = [a[j], a[i]];
-  }
-  return a;
-}
+import { logStudy } from '@/lib/activity.js';
 
 function buildQuestions() {
   return shuffle(MONTHS).map(month => {
@@ -82,6 +78,8 @@ function MonthQuiz() {
   const [selected, setSelected] = useState(null);
   const [score, setScore] = useState(0);
   const [done, setDone] = useState(false);
+  const nextRef = useRef(null);
+  useQuestionFocus(nextRef, !!selected, questions && !done ? current : null);
   useScrollTopOnChange(questions ? (done ? 'done' : 'quiz') : 'setup');
 
   const start = useCallback(() => {
@@ -108,6 +106,7 @@ function MonthQuiz() {
 
   const next = () => {
     if (current + 1 >= questions.length) {
+      logStudy(questions.length);
       setDone(true);
     } else {
       setCurrent(c => c + 1);
@@ -124,23 +123,25 @@ function MonthQuiz() {
         <CardContent className="space-y-5">
           <p className="text-muted-foreground">Choose a quiz mode to test your knowledge of Thai months, then start.</p>
           <div>
-            <span className="block text-xs font-semibold tracking-widest uppercase text-muted-foreground mb-3">Mode</span>
+            <span className="block text-xs font-semibold text-muted-foreground mb-3">Mode</span>
             <div className="flex flex-col sm:flex-row gap-3">
               <Button
+                aria-pressed={mode === 'en-to-thai'}
                 variant={mode === 'en-to-thai' ? 'default' : 'outline'}
                 className="flex-1 h-auto py-4 flex flex-col gap-1"
                 onClick={() => setMode('en-to-thai')}
               >
                 <span className="font-semibold">English → Thai</span>
-                <span className="text-xs opacity-70 font-normal">See the English month, pick the Thai</span>
+                <span className="text-xs font-normal">See the English month, pick the Thai</span>
               </Button>
               <Button
+                aria-pressed={mode === 'thai-to-en'}
                 variant={mode === 'thai-to-en' ? 'default' : 'outline'}
                 className="flex-1 h-auto py-4 flex flex-col gap-1"
                 onClick={() => setMode('thai-to-en')}
               >
                 <span className="font-semibold">Thai → English</span>
-                <span className="text-xs opacity-70 font-normal">See the Thai month, pick the English</span>
+                <span className="text-xs font-normal">See the Thai month, pick the English</span>
               </Button>
             </div>
           </div>
@@ -186,8 +187,8 @@ function MonthQuiz() {
           <Progress value={progress} className="h-1.5" />
         </div>
 
-        <div className="text-center py-6">
-          <p className="text-sm text-muted-foreground mb-2 uppercase tracking-wider">
+        <div role="group" aria-label="Question" data-question tabIndex={-1} className="text-center py-6">
+          <p className="text-sm text-muted-foreground mb-2 ">
             {mode === 'en-to-thai' ? 'Which Thai month is…' : 'Which English month is…'}
           </p>
           <div className="text-4xl font-medium">
@@ -199,40 +200,29 @@ function MonthQuiz() {
         </div>
 
         <div className="grid grid-cols-2 gap-2">
-          {q.choices.map((choice) => {
-            const isCorrect = choice.thai === q.month.thai;
-            const isSelected = selected?.thai === choice.thai;
-            let extra = '';
-            if (selected) {
-              if (isCorrect) extra = 'border-green-500 bg-green-50 text-green-800 dark:bg-green-950 dark:text-green-200';
-              else if (isSelected) extra = 'border-red-400 bg-red-50 text-red-800 dark:bg-red-950 dark:text-red-200';
-              else extra = 'opacity-40';
-            }
-            return (
-              <button
-                key={choice.thai}
-                onClick={() => handleChoice(choice)}
-                disabled={!!selected}
-                className={cn(
-                  'border rounded-md py-3 px-3 text-center transition-all cursor-pointer disabled:cursor-default',
-                  'flex flex-col items-center gap-0.5',
-                  extra || 'hover:bg-muted border-border'
-                )}
-              >
-                <span className="text-xl font-medium leading-tight">
-                  {mode === 'en-to-thai' ? choice.thai : choice.en}
-                </span>
-                <span className="text-xs text-muted-foreground italic">
-                  {mode === 'en-to-thai' ? (showRomaji ? choice.rom : ' ') : choice.abbr}
-                </span>
-              </button>
-            );
-          })}
+          {q.choices.map(choice => (
+            <ChoiceButton
+              key={choice.thai}
+              state={!selected ? 'idle' : choice.thai === q.month.thai ? 'correct' : selected.thai === choice.thai ? 'wrong' : 'other'}
+              picked={selected?.thai === choice.thai}
+              onClick={() => handleChoice(choice)}
+            >
+              <span className="block text-xl font-medium">{mode === 'en-to-thai' ? choice.thai : choice.en}</span>
+              {/* Romanization would give the month away before answering */}
+              {selected && showRomaji && <span className="block text-sm italic">{choice.rom}</span>}
+            </ChoiceButton>
+          ))}
         </div>
 
         {selected && (
-          <Button className="w-full" onClick={next}>
-            {current + 1 >= questions.length ? 'See Results' : 'Next →'}
+          <AnswerFeedback kind={selected.thai === q.month.thai ? 'correct' : 'wrong'}>
+            <p><span lang="th" className="font-semibold">{q.month.thai}</span> ({q.month.rom}) is {q.month.en}. Its abbreviation is <span lang="th">{q.month.abbr}</span>.</p>
+            {selected.thai !== q.month.thai && <p>You chose <span lang="th">{selected.thai}</span>, which is {selected.en}.</p>}
+          </AnswerFeedback>
+        )}
+        {selected && (
+          <Button ref={nextRef} size="lg" className="w-full" onClick={next}>
+            {current + 1 >= questions.length ? 'See results' : 'Next month'}
           </Button>
         )}
       </CardContent>
@@ -244,7 +234,7 @@ function MonthQuiz() {
 export default function MonthsPage() {
   return (
     <div className="max-w-[1200px] mx-auto px-5 py-8">
-      <h1 className="text-3xl font-serif font-normal mb-1">Thai <em className="not-italic font-medium text-primary">Months</em></h1>
+      <h1 className="text-3xl font-serif font-normal mb-1">Thai <em className="not-italic font-medium text-primary-ink">Months</em></h1>
       <Separator className="mb-4" />
       <p className="text-sm text-muted-foreground leading-relaxed mb-8">เดือน (duean) — the twelve months of the year</p>
 

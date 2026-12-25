@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { TRUE_CLUSTER_GROUPS, FALSE_CLUSTERS, CLUSTER_RULES, CLUSTERS_INTRO } from '../data/clusters.js';
 import { Card, CardContent } from '@/components/ui/card';
 import { Separator } from '@/components/ui/separator';
@@ -12,7 +12,7 @@ function ClusterCard({ item }) {
   return (
     <div
       className={cn(
-        'rounded-xl border border-border bg-card transition-shadow hover:shadow-sm',
+        'rounded-lg border border-border bg-card transition-shadow hover:shadow-sm',
         item.special && 'border-amber-300/60 dark:border-amber-700/50'
       )}
     >
@@ -29,7 +29,7 @@ function ClusterCard({ item }) {
             <span className="font-mono text-sm font-semibold text-foreground">{item.rom}</span>
             <ClassBadge cls={item.cls} />
             {item.special && (
-              <span className="text-[0.58rem] font-bold uppercase tracking-widest text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-900/30 border border-amber-200 dark:border-amber-700 px-1.5 py-px rounded">
+              <span className="text-xs font-bold text-primary-ink bg-amber-50 dark:bg-amber-900/30 border border-amber-200 dark:border-amber-700 px-1.5 py-px rounded">
                 special
               </span>
             )}
@@ -48,9 +48,9 @@ function ClusterCard({ item }) {
         <>
           <button
             onClick={() => setOpen(o => !o)}
-            className="w-full text-left px-4 pb-3 text-[0.68rem] text-muted-foreground hover:text-foreground transition-colors flex items-center gap-1"
+            className="w-full text-left px-4 pb-3 text-xs text-muted-foreground hover:text-foreground transition-colors flex items-center gap-1"
           >
-            <span className={cn('transition-transform inline-block text-[0.6rem]', open ? 'rotate-90' : '')}>▶</span>
+            <span className={cn('transition-transform inline-block text-xs', open ? 'rotate-90' : '')}>▶</span>
             {open ? 'fewer examples' : `${item.more.length} more example${item.more.length > 1 ? 's' : ''}`}
           </button>
           {open && (
@@ -88,7 +88,7 @@ export function ClustersPanel() {
           <div key={group.second} className="mb-8">
             {/* Group heading */}
             <div className="flex items-baseline gap-3 mb-2">
-              <div className="text-xs font-bold tracking-widest uppercase text-muted-foreground pb-1 border-b-2 border-foreground">
+              <div className="text-xs font-bold text-muted-foreground pb-1 border-b-2 border-foreground">
                 {group.label}
               </div>
             </div>
@@ -119,7 +119,7 @@ export function ClustersPanel() {
             <thead>
               <tr>
                 {['Cluster', 'Written', 'Spoken as', 'Class', 'Words'].map(h => (
-                  <th key={h} className="text-left px-3 py-2 text-[0.72rem] font-semibold tracking-widest uppercase text-muted-foreground bg-muted/30 border-b border-border whitespace-nowrap">
+                  <th key={h} className="text-left px-3 py-2 text-xs font-semibold text-muted-foreground bg-muted/30 border-b border-border whitespace-nowrap">
                     {h}
                   </th>
                 ))}
@@ -127,8 +127,8 @@ export function ClustersPanel() {
             </thead>
             <tbody>
               {FALSE_CLUSTERS.map((fc) => (
-                <>
-                  <tr key={fc.cluster} className="border-b border-border/50 bg-muted/10">
+                <Fragment key={fc.cluster}>
+                  <tr className="border-b border-border/50 bg-muted/10">
                     <td className="px-3 py-2.5 align-top">
                       <span className="font-thai-display text-2xl font-light">{fc.cluster}</span>
                     </td>
@@ -137,7 +137,7 @@ export function ClustersPanel() {
                     <td className="px-3 py-2.5 align-top">
                       <ClassBadge cls={fc.cls} />
                     </td>
-                    <td className="px-3 py-2.5 align-top text-[0.78rem] text-muted-foreground italic max-w-[32ch]">{fc.note}</td>
+                    <td className="px-3 py-2.5 align-top text-xs text-muted-foreground italic max-w-[32ch]">{fc.note}</td>
                   </tr>
                   {fc.items.map((ex, i) => (
                     <tr key={fc.cluster + i} className="border-b border-border/30 last:border-b-0">
@@ -148,7 +148,7 @@ export function ClustersPanel() {
                       <td className="px-3 py-1.5 align-top text-xs text-muted-foreground" colSpan={2}>{ex.en}</td>
                     </tr>
                   ))}
-                </>
+                </Fragment>
               ))}
             </tbody>
           </table>
@@ -164,7 +164,7 @@ export function ClustersPanel() {
           {CLUSTER_RULES.map((rule, i) => (
             <Card key={i} className="rounded-none shadow-none">
               <CardContent className="p-5">
-                <div className="text-xs font-bold tracking-widest uppercase text-muted-foreground mb-2">
+                <div className="text-xs font-bold text-muted-foreground mb-2">
                   {rule.heading}
                 </div>
                 <p className="text-sm text-muted-foreground leading-relaxed">{rule.body}</p>
@@ -176,7 +176,7 @@ export function ClustersPanel() {
 
       {/* ── Quick-reference summary strip ──────────────────────────── */}
       <div className="mt-10 border border-border rounded-lg overflow-hidden">
-        <div className="text-[0.68rem] font-bold tracking-widest uppercase text-muted-foreground px-4 py-2 bg-muted/30 border-b border-border">
+        <div className="text-xs font-bold text-muted-foreground px-4 py-2 bg-muted/30 border-b border-border">
           All true clusters at a glance
         </div>
         <div className="p-4 flex flex-wrap gap-x-6 gap-y-3">
@@ -184,7 +184,7 @@ export function ClustersPanel() {
             group.items.map(item => (
               <div key={item.cluster} className="flex items-center gap-1.5">
                 <span className="font-thai-display text-xl font-light leading-none">{item.cluster}</span>
-                <span className="text-[0.68rem] font-mono text-muted-foreground">{item.rom}</span>
+                <span className="text-xs font-mono text-muted-foreground">{item.rom}</span>
                 <ClassBadge cls={item.cls} />
               </div>
             ))
@@ -200,9 +200,9 @@ export default function ConsonantClustersPage() {
   return (
     <div className="max-w-[1200px] mx-auto px-5 py-8">
       <h1 className="text-3xl font-serif font-normal mb-1">
-        Consonant <em className="text-primary not-italic font-medium">Clusters</em>
+        Consonant <em className="text-primary-ink not-italic font-medium">Clusters</em>
       </h1>
-      <p className="text-xs font-bold tracking-widest uppercase text-muted-foreground mb-1">พยัญชนะควบกล้ำ</p>
+      <p className="text-xs font-bold text-muted-foreground mb-1">พยัญชนะควบกล้ำ</p>
       <Separator className="mb-5" />
       <ClustersPanel />
     </div>

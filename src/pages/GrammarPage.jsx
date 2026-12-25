@@ -1,9 +1,10 @@
-import { useState } from 'react';
+import { Check } from 'lucide-react';
+import { useSearchParams } from 'react-router-dom';
+import { useOpenItem } from '@/lib/useOpenItem.js';
 import { GRAMMAR_INTRO, GRAMMAR_RULES, GRAMMAR_CATEGORIES } from '../data/grammar.js';
 import { Button } from '@/components/ui/button';
 import { Separator } from '@/components/ui/separator';
 import { useRomaji } from '../context/RomajiContext.jsx';
-import { cn } from '@/lib/utils';
 
 // ── Example block ─────────────────────────────────────────────────
 function GrEx({ ex }) {
@@ -32,7 +33,7 @@ function GrEx({ ex }) {
 function KeyHint({ text }) {
   if (!text) return null;
   return (
-    <span className="inline-block text-[0.72rem] bg-amber-100 dark:bg-amber-900/40 text-amber-900 dark:text-amber-200 px-1.5 py-0.5 mb-3 rounded-sm">
+    <span className="inline-block text-xs bg-amber-100 dark:bg-amber-900/40 text-amber-900 dark:text-amber-200 px-1.5 py-0.5 mb-3 rounded-sm">
       {text}
     </span>
   );
@@ -41,14 +42,14 @@ function KeyHint({ text }) {
 // ── Single rule card (fully expanded) ────────────────────────────
 function RuleCard({ rule }) {
   return (
-    <div className="rounded-lg border border-border bg-card p-5 flex flex-col gap-4">
+    <article id={`grammar-${rule.num}`} tabIndex={-1} className="scroll-mt-32 rounded-lg border border-border bg-card p-5 flex flex-col gap-4">
       {/* Header */}
       <div className="flex items-start gap-3">
-        <span className="font-serif italic text-primary text-3xl leading-none shrink-0 mt-0.5 w-8 text-center">
+        <span className="font-serif italic text-primary-ink text-3xl leading-none shrink-0 mt-0.5 w-8 text-center">
           {rule.num}
         </span>
         <div className="min-w-0 flex-1">
-          <h3 className="font-serif text-lg font-normal leading-snug mb-1.5">{rule.title}</h3>
+          <h2 className="font-serif text-lg font-normal leading-snug mb-1.5">{rule.title}</h2>
           <code className="text-xs font-mono text-muted-foreground bg-muted/50 border border-border px-2 py-0.5 rounded-sm">
             {rule.pattern}
           </code>
@@ -66,7 +67,7 @@ function RuleCard({ rule }) {
         <div className="flex flex-col gap-5">
           {rule.subSections.map((sub, i) => (
             <div key={i} className="pl-3 border-l border-border/60">
-              <div className="text-[0.72rem] font-semibold tracking-widest uppercase text-muted-foreground mb-1.5">
+              <div className="text-xs font-semibold text-muted-foreground mb-1.5">
                 {sub.label}
               </div>
               <p
@@ -96,20 +97,26 @@ function RuleCard({ rule }) {
           </div>
         </>
       )}
-    </div>
+    </article>
   );
 }
 
 // ── Main page ─────────────────────────────────────────────────────
 export default function GrammarPage({ showPage }) {
-  const [activeTab, setActiveTab] = useState(GRAMMAR_CATEGORIES[0].id);
+  const item = useOpenItem('grammar');
+  // ?cat=verbs opens a category, ?item=12 a single pattern
+  const [params, setParams] = useSearchParams();
+  const linked = GRAMMAR_RULES.find(r => String(r.num) === item);
+  const requested = linked?.category ?? params.get('cat');
+  const activeTab = GRAMMAR_CATEGORIES.some(c => c.id === requested) ? requested : GRAMMAR_CATEGORIES[0].id;
+  const setActiveTab = (cat) => { setParams({ cat }); window.scrollTo(0, 0); };
 
   const tabRules = GRAMMAR_RULES.filter(r => r.category === activeTab);
 
   return (
     <div className="max-w-[1200px] mx-auto px-5 py-8">
       <h1 className="text-3xl font-serif font-normal mb-1">
-        Thai <em className="text-primary not-italic font-medium">Grammar</em>
+        Thai <em className="text-primary-ink not-italic font-medium">Grammar</em>
       </h1>
       <Separator className="mb-4" />
       <p className="text-sm text-muted-foreground leading-relaxed mb-6">{GRAMMAR_INTRO}</p>
@@ -123,20 +130,12 @@ export default function GrammarPage({ showPage }) {
             <button
               key={cat.id}
               onClick={() => setActiveTab(cat.id)}
-              className={cn(
-                'flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-sm font-medium transition-colors border',
-                active
-                  ? 'bg-primary/10 border-primary/40 text-foreground'
-                  : 'bg-transparent border-border text-muted-foreground hover:text-foreground hover:bg-muted/50'
-              )}
+              aria-pressed={active}
+              className="chip"
             >
+              {active && <Check className="size-3.5" aria-hidden />}
               {cat.label}
-              <span className={cn(
-                'text-[0.65rem] font-mono rounded-full px-1.5 leading-5 min-w-[1.25rem] text-center tabular-nums',
-                active ? 'bg-primary/20 text-primary' : 'bg-muted text-muted-foreground'
-              )}>
-                {count}
-              </span>
+              <span className="text-sm tabular-nums">({count})</span>
             </button>
           );
         })}
@@ -152,7 +151,7 @@ export default function GrammarPage({ showPage }) {
       {/* ── Practice CTA ─────────────────────────────────────────── */}
       <div className="mt-10 pt-6 border-t border-border flex items-center justify-between gap-4 flex-wrap">
         <div>
-          <div className="text-xs font-semibold uppercase tracking-widest text-muted-foreground mb-1">Practice this</div>
+          <div className="text-xs font-semibold text-muted-foreground mb-1">Practice this</div>
           <p className="text-sm text-muted-foreground">Reinforce grammar patterns by unscrambling real sentences.</p>
         </div>
         <Button variant="outline" size="sm" onClick={() => showPage('scramble')} className="shrink-0">
@@ -177,7 +176,7 @@ export default function GrammarPage({ showPage }) {
                     <path d="M9 2L4 7l5 5" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"/>
                   </svg>
                   <span>
-                    <span className="block text-[0.6rem] uppercase tracking-widest opacity-50">Previous</span>
+                    <span className="block text-xs">Previous</span>
                     <span className="block">{prev.label}</span>
                   </span>
                 </button>
@@ -188,7 +187,7 @@ export default function GrammarPage({ showPage }) {
                   className="flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground transition-colors ml-auto"
                 >
                   <span className="text-right">
-                    <span className="block text-[0.6rem] uppercase tracking-widest opacity-50">Next</span>
+                    <span className="block text-xs">Next</span>
                     <span className="block">{next.label}</span>
                   </span>
                   <svg width="14" height="14" viewBox="0 0 14 14" fill="none">

@@ -9,7 +9,7 @@ import { RomajiProvider } from './context/RomajiContext.jsx'
 // Migrate legacy hash-based URLs (e.g. /#grammar → /grammar)
 ;(function migrateHash() {
   const hash = window.location.hash.slice(1)
-  const validSlugs = new Set(['home','dashboard','words','sentences','script','cards','quiz','review','cloze','rush','scramble','classifier-drop','mistake-hunter','passages','months','grammar','pronunciation','classifiers','reading','register','fonts','playbooks','about','culture','idioms','festivals','food','numbers','clusters'])
+  const validSlugs = new Set(['home','dashboard','words','sentences','script','cards','quiz','review','cloze','rush','scramble','classifier-drop','mistake-hunter','passages','months','grammar','pronunciation','classifiers','reading','register','fonts','playbooks','about','culture','idioms','festivals','food','numbers','clusters','study','reference','anthems','my-practice','pathways','mistakes','lists'])
   if (hash && validSlugs.has(hash) && window.location.pathname === '/') {
     window.history.replaceState(null, '', `/${hash}`)
   }

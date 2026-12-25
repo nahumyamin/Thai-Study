@@ -1,299 +1,188 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
+import { useQuestionFocus } from '@/lib/useQuestionFocus.js';
 import { SCRAMBLE_SENTENCES } from '../data/scramble.js';
 import { track } from '@/lib/analytics.js';
 import { Button } from '@/components/ui/button';
+import { Progress } from '@/components/ui/progress';
 import { Separator } from '@/components/ui/separator';
 import ExitButton from '@/components/ExitButton';
 import { useScrollTopOnChange } from '@/lib/useScrollTopOnChange.js';
+import AnswerFeedback from '@/components/AnswerFeedback.jsx';
+import OptionGroup from '@/components/OptionGroup.jsx';
+import ResumeCard from '@/components/ResumeCard.jsx';
+import LookUp from '@/components/LookUp.jsx';
+import WordOrder, { OrderComparison } from '@/components/WordOrder.jsx';
+import { shuffle } from '@/lib/random.js';
+import { addMistake } from '@/lib/mistakes.js';
+import { useRound } from '@/lib/useRound.js';
 import { cn } from '@/lib/utils';
+import { logStudy } from '@/lib/activity.js';
 
-function shuffle(arr) {
-  const a = [...arr];
-  for (let i = a.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [a[i], a[j]] = [a[j], a[i]];
-  }
-  if (a.length > 1 && a.join('|') === arr.join('|')) return shuffle(arr);
-  return a;
+function scramble(tokens) {
+  const a = shuffle(tokens);
+  return a.length > 1 && a.join('|') === tokens.join('|') ? scramble(tokens) : a;
 }
 
-// ── Drag-to-reorder chips ─────────────────────────────────────────
-function WordChips({ words, onChange, disabled }) {
-  const [dragIdx, setDragIdx] = useState(null);
-  const [overIdx, setOverIdx] = useState(null);
-
-  const onDragStart = (i) => setDragIdx(i);
-  const onDragOver = (e, i) => { e.preventDefault(); setOverIdx(i); };
-  const onDragLeave = () => setOverIdx(null);
-  const onDrop = (e, i) => {
-    e.preventDefault();
-    if (dragIdx !== null && dragIdx !== i) {
-      const next = [...words];
-      const [item] = next.splice(dragIdx, 1);
-      next.splice(i, 0, item);
-      onChange(next);
-    }
-    setDragIdx(null);
-    setOverIdx(null);
-  };
-  const onDragEnd = () => { setDragIdx(null); setOverIdx(null); };
-
-  return (
-    <div className="flex flex-wrap gap-2 min-h-[3rem]">
-      {words.map((w, i) => (
-        <div
-          key={`${w}-${i}`}
-          draggable={!disabled}
-          onDragStart={() => onDragStart(i)}
-          onDragOver={(e) => onDragOver(e, i)}
-          onDragLeave={onDragLeave}
-          onDrop={(e) => onDrop(e, i)}
-          onDragEnd={onDragEnd}
-          className={cn(
-            'px-3 py-2 rounded-lg border text-base select-none transition-all duration-150',
-            disabled
-              ? 'cursor-default border-border bg-muted/40'
-              : 'cursor-grab active:cursor-grabbing hover:border-primary/40',
-            dragIdx === i ? 'opacity-30 scale-95 border-primary' : 'border-border bg-card',
-            overIdx === i && dragIdx !== i
-              ? 'ring-2 ring-primary/30 border-primary bg-primary/5 scale-105'
-              : '',
-          )}
-        >
-          {w}
-        </div>
-      ))}
-    </div>
-  );
+// A closing time word may also open the sentence (see the grammar tips), so
+// both positions are accepted.
+const TIME_WORDS = new Set(['พรุ่งนี้', 'เมื่อวาน', 'วันนี้', 'ตอนนี้', 'ทุกวัน', 'คืนนี้']);
+function isRightOrder(attempt, tokens) {
+  if (attempt.join(' ') === tokens.join(' ')) return true;
+  const last = tokens[tokens.length - 1];
+  return TIME_WORDS.has(last) && attempt.join(' ') === [last, ...tokens.slice(0, -1)].join(' ');
 }
 
 // ── Setup screen ──────────────────────────────────────────────────
-function SetupScreen({ count, setCount, mode, setMode, onStart, showPage }) {
+function SetupScreen({ count, setCount, mode, setMode, onStart, showPage, resume }) {
   return (
     <div className="max-w-[640px] mx-auto px-5 py-8">
       <h1 className="text-3xl font-serif font-normal mb-1">
-        Thai <em className="text-primary not-italic font-medium">Scramble</em>
+        Word <em className="text-primary-ink not-italic font-medium">Scramble</em>
       </h1>
       <Separator className="mb-4" />
-      <p className="text-sm text-muted-foreground leading-relaxed mb-2">
-        Rearrange scrambled Thai words into the correct sentence order. Choose drag mode
-        to reorder chips, or type the sentence out yourself.
+      <p className="text-base text-muted-foreground leading-relaxed mb-6">
+        Put scrambled Thai words into the correct sentence order. Every answer comes with the grammar
+        point behind it, and you can retry a wrong order as often as you like.
       </p>
-      <p className="text-xs text-muted-foreground mb-8">
-        Want a grammar refresher first?{' '}
-        <button
-          className="underline underline-offset-2 hover:text-foreground transition-colors"
-          onClick={() => showPage('grammar')}
-        >
-          Browse the Grammar guide
-        </button>
-        .
+      {resume}
+      <div className="space-y-6">
+        <OptionGroup
+          label="Sentence length"
+          value={count}
+          onChange={setCount}
+          options={[
+            { value: 5, label: 'Easy · about 5 words' },
+            { value: 10, label: 'Medium · about 8 words' },
+            { value: 15, label: 'Hard · 10 or more words' },
+          ]}
+        />
+        <OptionGroup
+          label="How to answer"
+          value={mode}
+          onChange={setMode}
+          options={[{ value: 'drag', label: 'Arrange the words' }, { value: 'type', label: 'Type it out' }]}
+          hint={mode === 'type' ? 'You will need a Thai keyboard. Put a space between words.' : 'Works with mouse, touch or keyboard.'}
+        />
+        <Button size="lg" className="w-full min-h-12 text-base" onClick={onStart}>Start · 5 sentences</Button>
+      </div>
+      <p className="text-sm text-muted-foreground mt-6">
+        Want a refresher first?{' '}
+        <button className="underline underline-offset-4 cursor-pointer" onClick={() => showPage('grammar')}>Browse the grammar guide</button>
       </p>
-
-      <div className="mb-8">
-        <div className="text-xs font-semibold uppercase tracking-widest text-muted-foreground mb-3">
-          Words to unscramble
-        </div>
-        <div className="flex gap-2 flex-wrap">
-          {[
-            { n: 5,  label: '~5 words',  sub: 'Easy' },
-            { n: 10, label: '~10 words', sub: 'Medium' },
-            { n: 15, label: '~15 words', sub: 'Hard' },
-          ].map(({ n, label, sub }) => (
-            <button
-              key={n}
-              onClick={() => setCount(n)}
-              className={cn(
-                'px-5 py-2.5 rounded-lg border text-sm font-medium transition-all flex flex-col items-center gap-0.5 min-w-[90px]',
-                count === n
-                  ? 'bg-zinc-900 text-white border-zinc-900 dark:bg-primary dark:text-primary-foreground dark:border-primary'
-                  : 'border-border bg-card hover:border-primary/40',
-              )}
-            >
-              <span>{label}</span>
-              <span className={cn('text-xs font-normal', count === n ? 'text-white/60 dark:text-primary-foreground/70' : 'text-muted-foreground')}>{sub}</span>
-            </button>
-          ))}
-        </div>
-      </div>
-
-      <div className="mb-10">
-        <div className="text-xs font-semibold uppercase tracking-widest text-muted-foreground mb-3">
-          Play mode
-        </div>
-        <div className="flex gap-2">
-          {[
-            { id: 'drag', label: 'Drag & Drop' },
-            { id: 'type', label: 'Type it out' },
-          ].map(m => (
-            <button
-              key={m.id}
-              onClick={() => setMode(m.id)}
-              className={cn(
-                'px-6 py-2.5 rounded-lg border text-sm font-medium transition-all',
-                mode === m.id
-                  ? 'bg-zinc-900 text-white border-zinc-900 dark:bg-primary dark:text-primary-foreground dark:border-primary'
-                  : 'border-border bg-card hover:border-primary/40',
-              )}
-            >
-              {m.label}
-            </button>
-          ))}
-        </div>
-        {mode === 'type' && (
-          <p className="text-xs text-muted-foreground mt-2">
-            You will need a Thai keyboard input method enabled.
-          </p>
-        )}
-      </div>
-
-      <Button size="lg" onClick={onStart}>Start →</Button>
-    </div>
-  );
-}
-
-// ── Grammar tip card ─────────────────────────────────────────────
-function GrammarTip({ rule }) {
-  const [open, setOpen] = useState(true);
-  return (
-    <div className="rounded-xl border border-amber-400/40 bg-amber-500/10 p-4 mb-4">
-      <button
-        className="flex items-center gap-2 w-full text-left"
-        onClick={() => setOpen(o => !o)}
-      >
-        <span className="text-base">💡</span>
-        <span className="text-xs font-semibold uppercase tracking-widest text-amber-700 dark:text-amber-400 flex-1">
-          Grammar tip
-        </span>
-        <span className="text-amber-600 dark:text-amber-400 text-xs">{open ? '▲' : '▼'}</span>
-      </button>
-      {open && (
-        <p className="mt-2 text-sm text-amber-900 dark:text-amber-200 leading-relaxed">
-          {rule}
-        </p>
-      )}
     </div>
   );
 }
 
 // ── Play screen ───────────────────────────────────────────────────
-function PlayScreen({ sentences, mode, onFinish, onExit }) {
-  const [current, setCurrent] = useState(0);
-  const [words, setWords] = useState(sentences[0].scrambled);
-  const [input, setInput] = useState('');
-  const [checked, setChecked] = useState(null);
-  const [scores, setScores] = useState([]);
+// `state` lives in the page so the round can be saved and resumed.
+function PlayScreen({ round, setRound, onFinish, onExit, showPage }) {
+  const { questions, idx, words, input, checked, first, scores, mode } = round;
+  const patch = (p) => setRound(r => ({ ...r, ...p }));
+  const actionRef = useRef(null);
+  const sentence = questions[idx];
+  const isLast = idx === questions.length - 1;
 
-  const sentence = sentences[current];
-  const isLast = current === sentences.length - 1;
-  const correctCount = scores.filter(s => s.ok).length;
+  useQuestionFocus(actionRef, !!checked, idx);
 
   const handleCheck = () => {
-    const correct = sentence.thai;
-    const answer = mode === 'drag'
-      ? words.join(' ')
-      : input.trim().split(/\s+/).join(' ');
-    setChecked({ ok: answer === correct, correct, answer });
-  };
-
-  const handleNext = () => {
-    const newScores = [...scores, checked];
-    if (isLast) {
-      onFinish(newScores);
-    } else {
-      const next = current + 1;
-      setScores(newScores);
-      setCurrent(next);
-      setWords(sentences[next].scrambled);
-      setInput('');
-      setChecked(null);
+    const attempt = mode === 'drag' ? words : input.trim().split(/\s+/);
+    // Typed answers are judged on the text, not on where the spaces are
+    const ok = isRightOrder(attempt, sentence.tokens) ||
+      (mode === 'type' && attempt.join('') === sentence.tokens.join(''));
+    const result = { ok, attempt };
+    patch({ checked: result, first: first ?? result });
+    if (!ok) {
+      addMistake({
+        id: `order:${sentence.thai}`,
+        pattern: 'Word order',
+        kind: 'order',
+        prompt: sentence.en,
+        answer: sentence.thai,
+        yours: attempt.join(' '),
+        why: sentence.rule,
+        tokens: sentence.tokens,
+        page: 'scramble',
+      });
     }
   };
 
+  const handleNext = () => {
+    const result = { ok: first.ok, answer: first.attempt.join(' '), solved: checked.ok };
+    const nextScores = [...scores, result];
+    if (isLast) { onFinish(nextScores); return; }
+    patch({ scores: nextScores, idx: idx + 1, words: questions[idx + 1].scrambled, input: '', checked: null, first: null });
+  };
+
+  const retried = first && !first.ok;
+
   return (
     <div className="max-w-[800px] mx-auto px-5 py-8">
-      <div className="flex justify-end mb-2">
-        <ExitButton onClick={onExit} />
+      <h1 className="sr-only">Word Scramble</h1>
+      <div className="flex justify-between items-center mb-2 text-sm text-muted-foreground">
+        <span>Sentence {idx + 1} of {questions.length} · <strong className="text-foreground">{scores.filter(s => s.ok).length} right first time</strong></span>
+        <ExitButton onClick={onExit} label="Save and exit" />
       </div>
-      {/* Progress */}
-      <div className="flex items-center gap-3 mb-6">
-        <span className="text-sm text-muted-foreground whitespace-nowrap">
-          <span className="font-semibold text-foreground">{current + 1}</span> / {sentences.length}
-        </span>
-        <div className="flex-1 h-1.5 bg-muted rounded-full overflow-hidden">
-          <div
-            className="h-full bg-primary rounded-full transition-all duration-500"
-            style={{ width: `${(current / sentences.length) * 100}%` }}
-          />
-        </div>
-        <span className="text-xs text-muted-foreground whitespace-nowrap">{correctCount} correct</span>
-      </div>
+      <Progress value={(idx / questions.length) * 100} aria-label="Round progress" className="h-1.5 mb-6" />
 
-      {/* Card */}
-      <div className="border border-border rounded-xl p-5 md:p-6 bg-card mb-4">
-        <div className="text-xs font-semibold uppercase tracking-widest text-muted-foreground mb-4">
-          {mode === 'drag' ? 'Drag the words into the correct order' : 'Type the sentence in Thai'}
-        </div>
-
+      <div className="border border-border rounded-lg p-5 md:p-6 bg-card mb-4">
+        <h2 data-question tabIndex={-1} className="text-lg text-foreground mb-4">“{sentence.en}”</h2>
         {mode === 'drag' ? (
-          <WordChips words={words} onChange={setWords} disabled={!!checked} />
+          <WordOrder key={idx} words={words} onChange={w => patch({ words: w })} disabled={!!checked} />
         ) : (
-          <input
-            type="text"
-            value={input}
-            onChange={e => setInput(e.target.value)}
-            disabled={!!checked}
-            placeholder="Type the Thai sentence…"
-            className="w-full px-3 py-2.5 text-base border border-border rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-primary/30 disabled:opacity-60"
-            onKeyDown={e => { if (e.key === 'Enter' && !checked && input.trim()) handleCheck(); }}
-            autoFocus
-          />
+          <>
+            <label htmlFor="scramble-input" className="block text-sm text-muted-foreground mb-1.5">Type the sentence in Thai</label>
+            <input
+              id="scramble-input"
+              type="text"
+              lang="th"
+              value={input}
+              onChange={e => patch({ input: e.target.value })}
+              readOnly={!!checked}
+              className="w-full px-3 py-2.5 text-lg border-2 border-input rounded-lg bg-background read-only:bg-muted"
+              onKeyDown={e => { if (e.key === 'Enter' && !checked && input.trim()) { e.preventDefault(); handleCheck(); } }}
+              autoFocus
+            />
+          </>
         )}
-
-        <div className="mt-5 pt-4 border-t border-border flex gap-2 items-baseline">
-          <span className="text-xs font-bold uppercase tracking-widest text-muted-foreground shrink-0">
-            EN
-          </span>
-          <span className="text-sm text-muted-foreground">{sentence.en}</span>
-        </div>
       </div>
 
-      {/* Feedback */}
       {checked && (
-        <>
-          <div className={cn(
-            'rounded-xl border border-border bg-card p-4 mb-4 text-sm border-l-4',
-            checked.ok ? 'border-l-green-500' : 'border-l-red-500',
-          )}>
-            {checked.ok ? (
-              <span className="font-semibold text-green-600 dark:text-green-400">✓ Correct!</span>
-            ) : (
-              <>
-                <div className="font-semibold text-red-600 dark:text-red-400 mb-2">✗ Not quite</div>
-                <div className="text-muted-foreground text-xs mb-0.5">Correct answer:</div>
-                <div className="font-medium text-base text-foreground">{checked.correct}</div>
-              </>
-            )}
-          </div>
-          {checked.ok && sentence.rule && <GrammarTip rule={sentence.rule} />}
-        </>
+        <AnswerFeedback kind={checked.ok ? 'correct' : 'wrong'} title={checked.ok ? undefined : 'Not the expected order'}>
+          {!checked.ok && (
+            <div>
+              <p className="mb-1.5">Your order:</p>
+              <OrderComparison attempt={checked.attempt} answer={sentence.tokens} />
+            </div>
+          )}
+          <p>{checked.ok ? 'The sentence' : 'Expected order'}: <span lang="th" className="font-semibold text-lg">{sentence.thai}</span></p>
+          {sentence.rule && <p><strong>Why:</strong> {sentence.rule}</p>}
+        </AnswerFeedback>
+      )}
+      {retried && !checked && (
+        <div className="mb-4 rounded-lg border border-border p-4">
+          <p className="text-sm text-muted-foreground mb-2">Your first try, for comparison:</p>
+          <OrderComparison attempt={first.attempt} answer={sentence.tokens} />
+        </div>
       )}
 
-      {/* Action */}
-      <div className="flex gap-2">
+      <div className="flex flex-wrap gap-2 mb-3">
         {!checked ? (
-          <Button
-            onClick={handleCheck}
-            disabled={mode === 'type' && !input.trim()}
-          >
-            Check
-          </Button>
+          <Button size="lg" onClick={handleCheck} disabled={mode === 'type' && !input.trim()}>Check order</Button>
         ) : (
-          <Button onClick={handleNext}>
-            {isLast ? 'See Results →' : 'Next →'}
-          </Button>
+          <>
+            <Button ref={actionRef} size="lg" onClick={handleNext}>{isLast ? 'See results' : 'Next sentence'}</Button>
+            {!checked.ok && (
+              <Button size="lg" variant="outline" onClick={() => patch({ checked: null, words: mode === 'drag' ? checked.attempt : words })}>
+                Try this one again
+              </Button>
+            )}
+          </>
         )}
       </div>
+      {checked && (
+        <LookUp from="scramble" fromLabel={`Scramble, sentence ${idx + 1}`} showPage={showPage}
+          links={[{ page: 'grammar', label: 'Grammar guide' }]} />
+      )}
     </div>
   );
 }
@@ -308,7 +197,7 @@ function ResultsScreen({ sentences, scores, onPlayAgain }) {
     <div className="max-w-[800px] mx-auto px-5 py-8">
       <div className="flex items-baseline gap-3 mb-1">
         <h2 className="text-3xl font-serif font-normal">Results</h2>
-        <span className="text-2xl font-semibold text-primary">{correct}/{total}</span>
+        <span className="text-2xl font-semibold text-primary-ink">{correct}/{total}</span>
         <span className="text-sm text-muted-foreground">({pct}%)</span>
       </div>
       <Separator className="mb-6" />
@@ -320,20 +209,23 @@ function ResultsScreen({ sentences, scores, onPlayAgain }) {
             <div
               key={i}
               className={cn(
-                'p-4 rounded-xl border border-border bg-card border-l-4',
+                'p-4 rounded-lg border border-border bg-card border-l-4',
                 sc.ok ? 'border-l-green-500' : 'border-l-red-500',
               )}
             >
               <div className="flex items-start gap-3">
-                <span className={cn('font-bold text-base shrink-0 mt-0.5', sc.ok ? 'text-green-600 dark:text-green-400' : 'text-red-500 dark:text-red-400')}>
+                <span className={cn('font-bold text-base shrink-0 mt-0.5', sc.ok ? 'text-green-700 dark:text-green-400' : 'text-red-700 dark:text-red-400')}>
                   {sc.ok ? '✓' : '✗'}
                 </span>
                 <div className="flex-1 min-w-0">
                   <div className="text-xs text-muted-foreground mb-1">{s.en}</div>
-                  <div className="text-base font-medium text-foreground">{s.thai}</div>
+                  <div lang="th" className="text-lg font-medium text-foreground">{s.thai}</div>
+                  <div className="text-sm font-semibold mt-0.5">
+                    {sc.ok ? 'Right first time' : sc.solved ? 'Solved on a retry' : 'Not solved yet'}
+                  </div>
                   {!sc.ok && sc.answer && (
                     <div className="mt-1.5 text-sm text-muted-foreground">
-                      Your answer: <span className="font-medium text-foreground">{sc.answer}</span>
+                      First try: <span lang="th" className="font-medium text-foreground">{sc.answer}</span>
                     </div>
                   )}
                 </div>
@@ -354,35 +246,42 @@ export default function ScramblePage({ showPage }) {
   useScrollTopOnChange(phase);
   const [count, setCount] = useState(5);
   const [mode, setMode] = useState('drag');
-  const [sentences, setSentences] = useState([]);
+  const [play, setPlay] = useState(null);
   const [finalScores, setFinalScores] = useState([]);
+
+  const restore = (r) => { setPlay(r); setPhase('playing'); };
+  const saved = useRound('scramble', phase === 'playing' ? play : null, restore);
 
   const handleStart = () => {
     const pool = SCRAMBLE_SENTENCES.filter(s => s.difficulty === count);
-    const picked = [...pool]
-      .sort(() => Math.random() - 0.5)
-      .slice(0, 5)
-      .map(s => {
-        const tokens = s.thai.split(' ');
-        return { ...s, tokens, scrambled: shuffle(tokens) };
-      });
-    setSentences(picked);
+    const questions = shuffle(pool).slice(0, 5).map(s => {
+      const tokens = s.thai.split(' ');
+      return { ...s, tokens, scrambled: scramble(tokens) };
+    });
+    setPlay({ questions, idx: 0, words: questions[0].scrambled, input: '', checked: null, first: null, scores: [], mode });
     setPhase('playing');
     track('game_start', { game: 'scramble', difficulty: count, mode });
   };
 
   if (phase === 'setup') return (
-    <SetupScreen count={count} setCount={setCount} mode={mode} setMode={setMode} onStart={handleStart} showPage={showPage} />
+    <SetupScreen
+      count={count} setCount={setCount} mode={mode} setMode={setMode} onStart={handleStart} showPage={showPage}
+      resume={<ResumeCard round={saved.saved} unit="sentence" onResume={saved.resume} onDiscard={saved.discard} />}
+    />
   );
   if (phase === 'playing') return (
-    <PlayScreen sentences={sentences} mode={mode} onExit={() => setPhase('setup')} onFinish={scores => {
-      setFinalScores(scores);
-      setPhase('results');
-      const correct = scores.filter(s => s.ok).length;
-      track('game_complete', { game: 'scramble', correct, total: scores.length, pct: Math.round((correct / scores.length) * 100), mode });
-    }} />
+    <PlayScreen round={play} setRound={setPlay} showPage={showPage}
+      onExit={() => { saved.refresh(); setPhase('setup'); }}
+      onFinish={scores => {
+        saved.discard();
+        logStudy(scores.length);
+        setFinalScores(scores);
+        setPhase('results');
+        const correct = scores.filter(s => s.ok).length;
+        track('game_complete', { game: 'scramble', correct, total: scores.length, pct: Math.round((correct / scores.length) * 100), mode });
+      }} />
   );
   return (
-    <ResultsScreen sentences={sentences} scores={finalScores} onPlayAgain={() => setPhase('setup')} />
+    <ResultsScreen sentences={play.questions} scores={finalScores} onPlayAgain={() => setPhase('setup')} />
   );
 }

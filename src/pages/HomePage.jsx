@@ -1,12 +1,21 @@
 import { useState, useEffect } from 'react';
 import { Button } from '@/components/ui/button';
-import { allVocab, topics } from '../data/vocab.js';
-import { cn } from '@/lib/utils';
+import { allVocab } from '../data/vocab.js';
+import { topicEn } from '../data/topicLabels.js';
+import { SECTIONS, STUDY_HUBS } from '../data/studyHubs.js';
+import { COUNTS, fmt } from '@/lib/contentCounts.js';
+import { readRaw, useStorageFailing, useStored, writeRaw } from '@/lib/storage.js';
+import { queueXP, reportUnknownBonus } from '@/lib/saves.js';
+import { dueWords, fetchProgress, studiedWords } from '@/lib/vocabProgress.js';
+import SpeakButton from '@/components/SpeakButton.jsx';
+import ContinueCard from '@/components/ContinueCard.jsx';
+import SuggestedNext from '@/components/SuggestedNext.jsx';
+import WeeklyGoal from '@/components/WeeklyGoal.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useRomaji } from '../context/RomajiContext.jsx';
-import { submitDailyChallenge, getDailyChallenge } from '../lib/progress.js';
+import { bonusInDoubt, submitDailyChallenge, getDailyChallenge } from '../lib/progress.js';
 import { supabase } from '../lib/supabase.js';
-import { getLevel } from '../lib/gamification.js';
+import { XP_VALUES, getLevel } from '../lib/gamification.js';
 import Leaderboard from '../components/Leaderboard.jsx';
 
 const DAILY_PROMPTS = [
@@ -45,366 +54,205 @@ function getDailyPrompt() {
   return DAILY_PROMPTS[DAY % DAILY_PROMPTS.length];
 }
 
-function loadSavedSentence() {
-  try {
-    const raw = localStorage.getItem('wotd-challenge');
-    if (!raw) return '';
-    const { day, text } = JSON.parse(raw);
-    return day === DAY ? text : '';
-  } catch { return ''; }
+// Drafts are kept in this browser, one per account and one for guests. A guest's
+// draft moves to the account that goes on writing it.
+const draftKey = (uid) => (uid ? `wotd-challenge:${uid}` : 'wotd-challenge');
+
+function loadSavedSentence(uid) {
+  for (const key of uid ? [draftKey(uid), draftKey(null)] : [draftKey(null)]) {
+    try {
+      const { day, text } = JSON.parse(readRaw(key)) ?? {};
+      if (day === DAY && text) return text;
+    } catch { /* unreadable: no draft */ }
+  }
+  return '';
 }
 
-function saveSentence(text) {
-  localStorage.setItem('wotd-challenge', JSON.stringify({ day: DAY, text }));
+function saveSentence(uid, text) {
+  writeRaw(draftKey(uid), JSON.stringify({ day: DAY, text }));
+  if (uid && readRaw(draftKey(null)) !== null) writeRaw(draftKey(null), null);
 }
 
-// ── Text-to-speech ─────────────────────────────────────────────────
-function speakThai(text) {
-  if (!('speechSynthesis' in window)) return;
-  window.speechSynthesis.cancel();
-  const utt = new SpeechSynthesisUtterance(text);
-  utt.lang = 'th-TH';
-  utt.rate = 0.85;
-  window.speechSynthesis.speak(utt);
-}
-
-function SpeakerIcon() {
-  return (
-    <svg width="18" height="18" viewBox="0 0 14 14" fill="none">
-      <path d="M2 5H4.5L8 2V12L4.5 9H2V5Z" fill="currentColor" stroke="currentColor" strokeWidth="1.2" strokeLinejoin="round" />
-      <path d="M10 4.5C10.8 5.3 11.3 6.1 11.3 7C11.3 7.9 10.8 8.7 10 9.5" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
-    </svg>
-  );
-}
-
-// ── Word chip ──────────────────────────────────────────────────────
-function WordChip({ word }) {
-  const topic = topics[word.topic];
+// ── Word ───────────────────────────────────────────────────────────
+function Word({ word }) {
   const { showRomaji } = useRomaji();
   return (
-    <div className="flex-1 min-w-0 rounded-lg border border-border bg-card p-4">
-      <div className="flex items-center justify-between mb-2">
-        <span className="text-[0.6rem] font-bold tracking-widest uppercase text-muted-foreground">Word</span>
-        {topic && (
-          <span className="text-[0.6rem] font-semibold px-1.5 py-0.5 rounded-full text-white" style={{ backgroundColor: topic.color }}>
-            {topic.label}
-          </span>
-        )}
+    <div className="flex-1 min-w-0 border-t-2 border-primary pt-3">
+      <div className="flex items-start justify-between gap-2">
+        <div lang="th" className="font-thai-display text-3xl">{word.thai}</div>
+        <SpeakButton text={word.thai} />
       </div>
-      <div className="flex items-center justify-between gap-2 mb-1">
-        <div className="font-thai-display text-3xl text-foreground leading-none">{word.thai}</div>
-        <button
-          onClick={() => speakThai(word.thai)}
-          className="text-primary/70 hover:text-primary transition-colors shrink-0"
-          aria-label={`Play pronunciation of ${word.thai}`}
-        >
-          <SpeakerIcon />
-        </button>
-      </div>
-      {showRomaji && <div className="text-xs italic text-muted-foreground mb-1">{word.rom}</div>}
-      <div className="text-sm font-medium text-foreground">{word.en}</div>
+      {showRomaji && <div className="text-sm italic text-muted-foreground">{word.rom}</div>}
+      <div className="text-base">{word.en}</div>
+      <div className="text-sm text-muted-foreground">{topicEn(word.topic)}</div>
     </div>
   );
 }
 
+// The words change at midnight UTC; say when that is for this learner
+const RESET_TIME = new Date((DAY + 1) * 86_400_000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+
 // ── Daily challenge ────────────────────────────────────────────────
-function WordOfTheDay({ showPage }) {
+function DailyChallenge({ showPage }) {
   const { user } = useAuth();
+  const uid = user?.id;
+  const storageFailing = useStorageFailing();
   const [word1, word2] = getDailyPair();
   const { topic, prompt } = getDailyPrompt();
+  const [sentence, setSentence] = useState(() => loadSavedSentence(uid));
+  const [copyState, setCopyState] = useState(null); // null | 'ok' | 'failed'
+  const [submission, setSubmission] = useState(null); // today's sentence in the account
+  const [status, setStatus] = useState('idle'); // idle | saving | error | conflict
 
-  const [sentence, setSentence] = useState(loadSavedSentence);
-  const [revealed, setRevealed] = useState(false);
-  const [copied, setCopied] = useState(false);
-
-  // Submission state
-  const [submission, setSubmission] = useState(null);    // existing DB submission for today
-  const [submitting, setSubmitting] = useState(false);
-  const [justSubmitted, setJustSubmitted] = useState(false);
-
-  // Load today's submission if user is logged in
   useEffect(() => {
-    if (!user) { setSubmission(null); return; }
-    getDailyChallenge(user.id, DAY).then(data => {
+    if (!uid) return;
+    let live = true;
+    getDailyChallenge(uid, DAY).then(data => {
+      if (!live) return;
       setSubmission(data);
-      // Pre-fill textarea with previously submitted sentence
-      if (data?.sentence && !loadSavedSentence()) {
-        setSentence(data.sentence);
-      }
-    });
-  }, [user]);
+      if (bonusInDoubt(uid, DAY, data)) reportUnknownBonus(uid);
+      if (data?.sentence && !loadSavedSentence(uid)) setSentence(data.sentence);
+    }).catch(() => {});
+    return () => { live = false; };
+  }, [uid]);
 
-  const handleChange = (e) => {
-    setSentence(e.target.value);
-    saveSentence(e.target.value);
-  };
+  const text = sentence.trim();
+  const isSaved = !!user && !!submission && submission.sentence === text;
 
-  const handleCopy = () => {
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
-    navigator.clipboard?.writeText(sentence).catch(() => {});
+  const handleCopy = async () => {
+    try { await navigator.clipboard.writeText(sentence); setCopyState('ok'); }
+    catch { setCopyState('failed'); }
+    setTimeout(() => setCopyState(null), 3000);
   };
 
   const handleSubmit = async () => {
-    if (!sentence.trim() || !user || submitting) return;
-    setSubmitting(true);
-    const data = await submitDailyChallenge(user.id, {
-      sentence: sentence.trim(),
-      word1Thai: word1.thai,
-      word2Thai: word2.thai,
-      day: DAY,
-    });
-    setSubmission(data);
-    setJustSubmitted(true);
-    setSubmitting(false);
-    setTimeout(() => setJustSubmitted(false), 3000);
+    if (!text || !user || status === 'saving') return;
+    setStatus('saving');
+    let saved = null;
+    try {
+      saved = await submitDailyChallenge(user.id, { sentence: text, word1Thai: word1.thai, word2Thai: word2.thai, day: DAY, known: submission });
+    } catch { /* shown as an error below */ }
+    if (saved) setSubmission(saved.data);
+    if (saved?.bonusUnknown) reportUnknownBonus(user.id);
+    if (saved?.isNew) queueXP(user.id, XP_VALUES.DAILY_CHALLENGE);
+    setStatus(!saved ? 'error' : saved.conflict ? 'conflict' : 'idle');
   };
 
-  const isCompleted = !!submission;
+  const state = !text ? null
+    : status === 'error' ? 'We couldn’t confirm that this was saved. Check your connection and try again. Your draft is still here.'
+    : status === 'conflict' ? <>Not saved: a different sentence is already saved for today: “<span lang="th">{submission.sentence}</span>”. Choose “Save changes” to replace it with this one.</>
+    : isSaved ? '✓ Saved to your account. Find it later on your Dashboard.'
+    : user ? (submission ? 'Changed since you last saved.' : 'Draft. Not saved to your account yet.')
+    : storageFailing ? 'Draft. This browser can’t keep it, so copy it before you leave.'
+    : `Draft, kept only in this browser until ${RESET_TIME}.`;
 
   return (
-    <div className={cn(
-      'rounded-xl border p-5 md:p-6 transition-colors',
-      isCompleted ? 'border-emerald-400/30 bg-emerald-50/50 dark:bg-emerald-950/10' : 'border-primary/20 bg-primary/5'
-    )}>
-      {/* Header */}
-      <div className="flex items-center justify-between mb-4">
-        <div className="flex items-center gap-2">
-          <span className="text-[0.68rem] font-bold tracking-[0.18em] uppercase text-primary">
-            Daily Challenge
-          </span>
-          {isCompleted && (
-            <span className="text-[0.65rem] font-semibold px-2 py-0.5 rounded-full bg-emerald-500 text-white flex items-center gap-1">
-              ✓ Done
-            </span>
-          )}
-        </div>
-        <span className="text-[0.65rem] text-muted-foreground">Changes at midnight</span>
+    <section aria-labelledby="daily-heading" className="rounded-lg border border-border bg-secondary p-5 md:p-8">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 mb-1">
+        <h2 id="daily-heading" className="text-2xl font-serif">Daily Challenge</h2>
+        <span className="text-sm text-muted-foreground">New words at {RESET_TIME}</span>
       </div>
-
-      {/* Two word chips */}
-      <div className="flex flex-col sm:flex-row gap-3 mb-5">
-        <WordChip word={word1} />
-        <div className="flex items-center justify-center text-muted-foreground/40 font-serif text-lg sm:flex-col">+</div>
-        <WordChip word={word2} />
+      <p className="text-base mb-5">Write one Thai sentence that uses both words.</p>
+      <div className="flex flex-col sm:flex-row gap-5 mb-6">
+        <Word word={word1} />
+        <Word word={word2} />
       </div>
-
-      {/* Prompt */}
-      <div className="rounded-lg bg-card border border-border px-4 py-3 mb-4">
-        <div className="flex items-center gap-2 mb-1">
-          <span className="text-[0.65rem] font-bold tracking-widest uppercase text-primary">Today's topic</span>
-          <span className="text-[0.65rem] font-semibold text-muted-foreground">— {topic}</span>
-        </div>
-        <p className="text-sm text-foreground leading-relaxed">{prompt}</p>
+      <p className="text-base mb-4"><strong>{topic}.</strong> {prompt}</p>
+      <label className="block">
+        <span className="text-sm font-semibold">Your sentence</span>
+        <textarea
+          lang="th" value={sentence} rows={3} maxLength={500}
+          onChange={e => { setSentence(e.target.value); setStatus('idle'); saveSentence(uid, e.target.value); }}
+          className="mt-1 w-full rounded-md border border-input bg-card px-3 py-2.5 text-lg"
+        />
+      </label>
+      <p role="status" className="text-sm min-h-6 mt-1 mb-3">{state}</p>
+      <div className="flex flex-wrap items-center gap-2">
+        {user && <Button size="lg" className="min-h-11" onClick={handleSubmit} disabled={!text || isSaved || status === 'saving'}>{status === 'saving' ? 'Saving…' : submission ? 'Save changes' : 'Save sentence'}</Button>}
+        {user === null && text && <Button size="lg" className="min-h-11" onClick={() => showPage('login')}>Log in to save</Button>}
+        <Button size="lg" variant="outline" className="min-h-11" onClick={handleCopy} disabled={!text}>
+          {copyState === 'ok' ? 'Copied' : copyState === 'failed' ? 'Couldn’t copy' : 'Copy'}
+        </Button>
       </div>
-
-      {/* Input */}
-      <textarea
-        value={sentence}
-        onChange={handleChange}
-        placeholder="เขียนประโยคของคุณที่นี่… (Write your Thai sentence here)"
-        rows={3}
-        className="w-full rounded-lg border border-border bg-background px-3 py-2.5 text-sm font-thai-display text-foreground placeholder:text-muted-foreground/50 focus:outline-none focus:ring-1 focus:ring-primary/40 resize-none mb-3"
-      />
-
-      {/* Actions row */}
-      <div className="flex items-center justify-between gap-3 flex-wrap">
-        <button
-          onClick={() => setRevealed(r => !r)}
-          className="text-xs text-muted-foreground hover:text-foreground transition-colors"
-        >
-          {revealed ? 'Hide examples ↑' : 'Reveal example sentences ↓'}
-        </button>
-
-        <div className="flex items-center gap-3">
-          {sentence.trim() && (
-            <button
-              onClick={handleCopy}
-              className="text-xs text-muted-foreground hover:text-foreground transition-colors flex items-center gap-1"
-            >
-              {copied ? '✓ Copied!' : '⎘ Copy'}
-            </button>
-          )}
-
-          {/* Logged-in: submit button */}
-          {user && sentence.trim() && (
-            <button
-              onClick={handleSubmit}
-              disabled={submitting}
-              className={cn(
-                'text-xs font-semibold px-3 py-1.5 rounded-lg transition-all cursor-pointer border-none',
-                isCompleted
-                  ? 'bg-emerald-500/10 text-emerald-600 hover:bg-emerald-500/20'
-                  : 'bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-primary dark:text-primary-foreground dark:hover:bg-primary/90',
-                submitting && 'opacity-50 cursor-not-allowed'
-              )}
-            >
-              {submitting ? 'Saving…' : justSubmitted ? '✓ Saved!' : isCompleted ? '↻ Update answer' : 'Submit for today ✓'}
-            </button>
-          )}
-
-          {/* Logged-out nudge */}
-          {!user && sentence.trim() && (
-            <button
-              onClick={() => showPage('login')}
-              className="text-xs text-amber-600 hover:text-amber-500 transition-colors bg-transparent border-none cursor-pointer p-0"
-            >
-              Sign in to save →
-            </button>
-          )}
-
-          <button onClick={() => showPage('cards')} className="text-xs text-primary hover:underline">
-            All flashcards →
-          </button>
-        </div>
-      </div>
-
-      {/* Example reveal */}
-      {revealed && (
-        <div className="mt-4 flex flex-col gap-3 border-t border-border/60 pt-4">
-          {[word1, word2].map(w => w.ex && (
-            <div key={w.thai} className="border-l-2 border-primary/30 pl-3">
-              <span className="text-[0.65rem] font-semibold text-muted-foreground uppercase tracking-widest">{w.thai} — example</span>
-              <p className="font-thai-display text-sm text-foreground mt-0.5 leading-relaxed">{w.ex}</p>
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
+      <details className="mt-5">
+        <summary className="cursor-pointer text-base py-1">See each word in an example sentence</summary>
+        {[word1, word2].map(w => (
+          <div key={w.id} className="border-l-2 border-primary pl-3 mt-3">
+            {w.ex
+              ? <p lang="th" className="text-lg">{w.ex}</p>
+              : <p className="text-base text-muted-foreground">There’s no example for <span lang="th">{w.thai}</span> yet.</p>}
+          </div>
+        ))}
+      </details>
+      <p className="text-sm text-muted-foreground mt-4">
+        Sentences aren’t checked or corrected here. Copy yours to a teacher or a Thai-speaking friend for feedback.
+      </p>
+    </section>
   );
 }
 
-// ── Dashboard summary card (shown in hero for logged-in users) ────
-function DashboardSummaryCard({ showPage }) {
+// ── Account summary (signed-in learners) ───────────────────────────
+function AccountSummary({ showPage }) {
   const { user } = useAuth();
-  const [data, setData] = useState(null);
+  const [data, setData] = useState(null); // null = loading, 'error', or numbers
+  const [attempt, setAttempt] = useState(0);
+  const [hideStreak] = useStored('thai-study-hide-streak', false);
+  const uid = user?.id;
 
   useEffect(() => {
-    if (!user || !supabase) return;
-    const todayStr = new Date().toISOString().slice(0, 10);
+    if (!uid) return;
+    let live = true;
+    const today = new Date().toISOString().slice(0, 10);
     Promise.all([
-      supabase.from('profiles')
-        .select('display_name, streak_count, streak_best, total_xp, daily_goal')
-        .eq('id', user.id).single(),
-      supabase.from('vocab_progress')
-        .select('mastery_level')
-        .eq('user_id', user.id),
-      supabase.from('study_sessions')
-        .select('words_studied')
-        .eq('user_id', user.id)
-        .gte('created_at', todayStr),
-    ]).then(([p, v, s]) => {
-      const vocabRows  = v.data ?? [];
-      const todayWords = (s.data ?? []).reduce((n, r) => n + (r.words_studied || 0), 0);
+      supabase.from('profiles').select('display_name, streak_count, total_xp, daily_goal').eq('id', uid).single(),
+      fetchProgress(uid, 'id, word_id, thai_word, mastery_level, last_seen_at'),
+      supabase.from('study_sessions').select('words_studied').eq('user_id', uid).gte('created_at', today),
+    ]).then(([p, rows, t]) => {
+      if (!live) return;
+      if (p.error || t.error) { setData('error'); return; }
       setData({
-        name:       p.data?.display_name?.split(' ')[0] ?? null,
-        streak:     p.data?.streak_count  ?? 0,
-        streakBest: p.data?.streak_best   ?? 0,
-        xp:         p.data?.total_xp      ?? 0,
-        dailyGoal:  p.data?.daily_goal    ?? 10,
-        totalWords: vocabRows.length,
-        mastered:   vocabRows.filter(w => w.mastery_level === 5).length,
-        todayWords,
+        name: p.data.display_name?.split(' ')[0],
+        streak: p.data.streak_count ?? 0,
+        xp: p.data.total_xp ?? 0,
+        goal: p.data.daily_goal ?? 10,
+        studied: studiedWords(rows).length,
+        due: dueWords(rows).length,
+        today: t.data.reduce((n, r) => n + (r.words_studied || 0), 0),
       });
-    });
-  }, [user]);
-
-  // Skeleton while loading
-  if (!data) {
-    return (
-      <div className="w-full md:w-[320px] shrink-0 rounded-2xl border border-border bg-card p-5 space-y-4 animate-pulse">
-        <div className="h-4 bg-muted rounded w-2/3" />
-        <div className="h-2 bg-muted rounded w-full" />
-        <div className="grid grid-cols-3 gap-3">
-          {[0,1,2].map(i => <div key={i} className="h-10 bg-muted rounded" />)}
-        </div>
-        <div className="h-10 bg-muted rounded" />
-      </div>
-    );
-  }
-
-  const { name, streak, streakBest, xp, dailyGoal, totalWords, mastered, todayWords } = data;
-  const { level, label, progress, nextLevel } = getLevel(xp);
-  const goalPct  = dailyGoal > 0 ? Math.min(1, todayWords / dailyGoal) : 0;
-  const goalDone = todayWords >= dailyGoal && dailyGoal > 0;
+    }).catch(() => { if (live) setData('error'); });
+    return () => { live = false; };
+  }, [uid, attempt]);
 
   return (
-    <div className="w-full md:w-[320px] shrink-0 rounded-2xl border border-border bg-card shadow-sm p-5 space-y-4">
-      {/* Name + level */}
-      <div className="flex items-start justify-between">
-        <div>
-          <p className="text-xs text-muted-foreground">Welcome back</p>
-          <h2 className="text-lg font-bold text-foreground leading-tight">
-            {name ?? user?.email?.split('@')[0] ?? 'Learner'}
-          </h2>
+    <section aria-label="Your progress" className="w-full md:w-[320px] shrink-0 rounded-lg border border-border bg-card p-5 min-h-[17rem]">
+      {data === null && <p role="status" className="text-base text-muted-foreground">Loading your progress…</p>}
+      {data === 'error' && (
+        <div role="alert">
+          <p className="text-base mb-3">Your progress couldn’t be loaded. Nothing has been lost.</p>
+          <Button variant="outline" onClick={() => { setData(null); setAttempt(n => n + 1); }}>Try again</Button>
         </div>
-        <div className="text-right">
-          <span className="text-[0.6rem] font-bold tracking-[0.12em] uppercase text-amber-600 block">
-            Level {level}
-          </span>
-          <span className="text-sm font-semibold text-foreground">{label}</span>
-        </div>
-      </div>
-
-      {/* XP progress bar */}
-      <div>
-        <div className="flex justify-between text-xs text-muted-foreground mb-1">
-          <span>{xp.toLocaleString()} XP</span>
-          {nextLevel && (
-            <span>{(nextLevel.minXp - xp).toLocaleString()} to {nextLevel.label}</span>
-          )}
-        </div>
-        <div className="h-1.5 bg-muted rounded-full overflow-hidden">
-          <div
-            className="h-full bg-amber-400 rounded-full transition-all duration-500"
-            style={{ width: `${progress * 100}%` }}
-          />
-        </div>
-      </div>
-
-      {/* Three quick stats */}
-      <div className="grid grid-cols-3 divide-x divide-border rounded-lg border border-border overflow-hidden">
-        <div className="px-3 py-2.5 text-center">
-          <div className="text-xl font-bold text-foreground">{streak}</div>
-          <div className="text-[0.6rem] text-muted-foreground leading-tight">
-            🔥 streak
-            {streakBest > 0 && <span className="block text-muted-foreground/60">best {streakBest}</span>}
+      )}
+      {data && data !== 'error' && (
+        <>
+          <h2 className="text-xl font-serif mb-3">{data.name ? `Welcome back, ${data.name}` : 'Welcome back'}</h2>
+          <dl className="text-base">
+            {[
+              ['Due for review', data.due.toLocaleString('en-US')],
+              ['Words today', `${data.today} of ${data.goal}`],
+              ['Words studied', `${data.studied.toLocaleString('en-US')} of ${fmt(COUNTS.words)}`],
+              ...(hideStreak ? [] : [['Day streak', data.streak]]),
+              ['Level', `${getLevel(data.xp).level} · ${data.xp.toLocaleString('en-US')} XP`],
+            ].map(([k, v]) => (
+              <div key={k} className="flex justify-between gap-3 border-b border-border py-1.5"><dt className="text-muted-foreground">{k}</dt><dd className="font-semibold tabular-nums">{v}</dd></div>
+            ))}
+          </dl>
+          <div className="flex flex-wrap gap-2 mt-4">
+            {data.due > 0 && <Button variant="outline" onClick={() => showPage('review')}>Review due words</Button>}
+            <Button variant="ghost" onClick={() => showPage('dashboard')}>Dashboard</Button>
           </div>
-        </div>
-        <div className="px-3 py-2.5 text-center">
-          <div className="text-xl font-bold text-foreground">{totalWords}</div>
-          <div className="text-[0.6rem] text-muted-foreground leading-tight">words<br/>studied</div>
-        </div>
-        <div className="px-3 py-2.5 text-center">
-          <div className="text-xl font-bold text-foreground">{mastered}</div>
-          <div className="text-[0.6rem] text-muted-foreground leading-tight">words<br/>mastered</div>
-        </div>
-      </div>
-
-      {/* Today's goal */}
-      <div className="rounded-lg bg-muted/60 px-3.5 py-3">
-        <div className="flex items-center justify-between text-xs mb-1.5">
-          <span className="font-medium text-foreground">Today's goal</span>
-          <span className={cn('font-semibold tabular-nums', goalDone ? 'text-emerald-600' : 'text-muted-foreground')}>
-            {todayWords} / {dailyGoal} words{goalDone ? ' 🎉' : ''}
-          </span>
-        </div>
-        <div className="h-1.5 bg-background rounded-full overflow-hidden">
-          <div
-            className={cn('h-full rounded-full transition-all duration-500', goalDone ? 'bg-emerald-500' : 'bg-amber-400')}
-            style={{ width: `${goalPct * 100}%` }}
-          />
-        </div>
-      </div>
-
-      {/* Dashboard link */}
-      <button
-        onClick={() => showPage('dashboard')}
-        className="w-full text-sm font-semibold text-amber-600 hover:text-amber-500 transition-colors cursor-pointer bg-transparent border-none p-0 text-center"
-      >
-        View full dashboard →
-      </button>
-    </div>
+        </>
+      )}
+    </section>
   );
 }
 
@@ -433,17 +281,6 @@ function IcoCards() {
       <rect x="5" y="9"  width="26" height="19" rx="4" fill="white" stroke="#cbd5e1" strokeWidth="1.5"/>
       <line x1="10" y1="16" x2="26" y2="16" stroke="#94a3b8" strokeWidth="1.5" strokeLinecap="round"/>
       <line x1="10" y1="21" x2="22" y2="21" stroke="#94a3b8" strokeWidth="1.5" strokeLinecap="round"/>
-    </svg>
-  );
-}
-function IcoGrammar() {
-  return (
-    <svg width="42" height="42" viewBox="0 0 42 42" fill="none">
-      <rect x="6"  y="5" width="24" height="30" rx="4" fill="#f8fafc" stroke="#e2e8f0" strokeWidth="1.5"/>
-      <rect x="10" y="5" width="24" height="30" rx="4" fill="white"   stroke="#e2e8f0" strokeWidth="1.5"/>
-      <line x1="14" y1="14" x2="29" y2="14" stroke="#94a3b8" strokeWidth="1.2" strokeLinecap="round"/>
-      <line x1="14" y1="19" x2="27" y2="19" stroke="#94a3b8" strokeWidth="1.2" strokeLinecap="round"/>
-      <line x1="14" y1="24" x2="25" y2="24" stroke="#94a3b8" strokeWidth="1.2" strokeLinecap="round"/>
     </svg>
   );
 }
@@ -487,14 +324,6 @@ function IcoMonths() {
     </svg>
   );
 }
-function IcoPronunciation() {
-  return (
-    <svg width="42" height="42" viewBox="0 0 42 42" fill="none">
-      <circle cx="21" cy="21" r="15" fill="#ede9fe" stroke="#c4b5fd" strokeWidth="1.5"/>
-      <path d="M13 21 Q16 14 21 21 Q26 28 29 21" stroke="#7c3aed" strokeWidth="2.2" fill="none" strokeLinecap="round"/>
-    </svg>
-  );
-}
 function IcoScramble() {
   return (
     <svg width="42" height="42" viewBox="0 0 42 42" fill="none">
@@ -505,26 +334,6 @@ function IcoScramble() {
       <text x="21" y="24" textAnchor="middle" fontSize="9" fontFamily="'Sarabun',sans-serif" fill="#1e40af">ไป</text>
       <text x="33" y="18" textAnchor="middle" fontSize="9" fontFamily="'Sarabun',sans-serif" fill="#14532d">วัด</text>
       <path d="M8 28 L34 28" stroke="#cbd5e1" strokeWidth="1.5" strokeLinecap="round" strokeDasharray="3 2"/>
-    </svg>
-  );
-}
-function IcoClassifiers() {
-  return (
-    <svg width="42" height="42" viewBox="0 0 42 42" fill="none">
-      <rect x="4"  y="22" width="10" height="14" rx="2" fill="#bfdbfe" stroke="#93c5fd" strokeWidth="1.2"/>
-      <rect x="16" y="15" width="10" height="21" rx="2" fill="#93c5fd" stroke="#60a5fa" strokeWidth="1.2"/>
-      <rect x="28" y="8"  width="10" height="28" rx="2" fill="#60a5fa" stroke="#3b82f6" strokeWidth="1.2"/>
-    </svg>
-  );
-}
-function IcoClusters() {
-  return (
-    <svg width="42" height="42" viewBox="0 0 42 42" fill="none">
-      <rect x="4"  y="10" width="15" height="20" rx="3" fill="#fef9c3" stroke="#fde047" strokeWidth="1.3"/>
-      <rect x="21" y="10" width="15" height="20" rx="3" fill="#dbeafe" stroke="#93c5fd" strokeWidth="1.3"/>
-      <text x="11.5" y="25" textAnchor="middle" fontSize="11" fontFamily="'Sarabun',sans-serif" fill="#854d0e">ก</text>
-      <text x="28.5" y="25" textAnchor="middle" fontSize="11" fontFamily="'Sarabun',sans-serif" fill="#1e40af">ล</text>
-      <text x="21" y="36" textAnchor="middle" fontSize="8" fontFamily="sans-serif" fill="#94a3b8">→ kl</text>
     </svg>
   );
 }
@@ -551,165 +360,103 @@ function IcoMistakeHunter() {
   );
 }
 
-const FEATURES = [
-  { id: 'cards',         label: 'Flashcards',        desc: '313 vocabulary words across 18 topics',               Ico: IcoCards },
-  { id: 'grammar',       label: 'Grammar',            desc: '20 core patterns explained with examples',            Ico: IcoGrammar },
-  { id: 'passages',      label: 'Reading',            desc: 'Real Thai texts with comprehension questions',        Ico: IcoPassages },
-  { id: 'rush',          label: 'Class Rush',         desc: 'Sort consonants by class against the clock',          Ico: IcoRush },
-  { id: 'scramble',          label: 'Scramble',           desc: 'Reorder scrambled sentences — grammar tips revealed on correct answers', Ico: IcoScramble },
-  { id: 'classifier-drop',  label: 'Classifier Drop',    desc: 'Pick the right noun classifier in a fast 30-question game',             Ico: IcoClassifierDrop },
-  { id: 'mistake-hunter',   label: 'Mistake Hunter',     desc: 'Find the grammar error hiding in each Thai sentence',                   Ico: IcoMistakeHunter },
-  { id: 'quiz',          label: 'Vocabulary Quiz',    desc: 'Test recall with multiple choice questions',          Ico: IcoQuiz },
-  { id: 'months',        label: 'Months',             desc: 'All 12 Thai months with a built-in quiz',             Ico: IcoMonths },
-  { id: 'pronunciation', label: 'Pronunciation',      desc: 'Tones, vowels, and consonant classes',                Ico: IcoPronunciation },
-  { id: 'classifiers',   label: 'Classifiers',        desc: 'Noun classifiers and Thai numerals reference',        Ico: IcoClassifiers },
-  { id: 'clusters',      label: 'Clusters',           desc: 'All consonant cluster combinations with examples',    Ico: IcoClusters },
-];
+const ICONS = {
+  cards: IcoCards, quiz: IcoQuiz, scramble: IcoScramble, 'classifier-drop': IcoClassifierDrop, 'mistake-hunter': IcoMistakeHunter,
+  passages: IcoPassages, rush: IcoRush, months: IcoMonths,
+};
+// Highlights per hub; the hub page lists everything
+const HIGHLIGHTS = { words: ['cards', 'quiz'], sentences: ['scramble', 'mistake-hunter', 'classifier-drop'], script: ['passages', 'rush', 'months'] };
+
+function Explore({ showPage }) {
+  const link = 'text-left cursor-pointer hover:underline underline-offset-4';
+  return (
+    <section aria-labelledby="explore-heading">
+      <h2 id="explore-heading" className="text-2xl font-serif mb-1">What’s inside</h2>
+      <p className="text-base text-muted-foreground mb-6">
+        {fmt(COUNTS.words)} words, {COUNTS.grammar} grammar patterns and {COUNTS.passages} reading passages, all open to guests.
+      </p>
+      <div className="grid gap-10 md:grid-cols-3">
+        {STUDY_HUBS.filter(h => HIGHLIGHTS[h.id]).map(h => (
+          <div key={h.id}>
+            <h3 className="text-lg font-serif border-b-2 border-primary pb-2 mb-1">
+              <button type="button" className={link} onClick={() => showPage(h.id)}>{h.label}</button>
+            </h3>
+            <ul>
+              {HIGHLIGHTS[h.id].map(id => {
+                const tool = h.tools.find(t => t.page === id);
+                const Ico = ICONS[id];
+                return (
+                  <li key={id}>
+                    <button type="button" onClick={() => showPage(id)} className="w-full flex items-center gap-3 text-left py-3 px-2 -mx-2 rounded-md hover:bg-accent cursor-pointer">
+                      <span className="shrink-0" aria-hidden><Ico /></span>
+                      <span><span className="block text-base font-semibold">{tool.name}</span><span className="block text-sm text-muted-foreground">{tool.desc}</span></span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        ))}
+      </div>
+      <div className="grid gap-10 md:grid-cols-2 mt-10">
+        {['reference', 'culture'].map(id => (
+          <div key={id} className="flex items-center gap-5">
+            <img src={`${import.meta.env.BASE_URL}idioms/${id === 'culture' ? 'frog-shell' : 'ginger-galangal'}.png`} alt="" loading="lazy" className="size-28 rounded-lg object-cover object-top shrink-0" />
+            <div>
+              <h3 className="text-lg font-serif"><button type="button" className={link} onClick={() => showPage(id)}>{SECTIONS[id].label}</button></h3>
+              <p className="text-base text-muted-foreground">{SECTIONS[id].intro}</p>
+            </div>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
 
 export default function HomePage({ showPage }) {
-  const { user } = useAuth();
-
-  // user === undefined = auth loading; user === null = logged out; user = object = logged in
-  const loggedOut = user === null;
+  const { user } = useAuth(); // undefined = checking, null = guest
+  const textLink = 'underline underline-offset-4 cursor-pointer py-1';
 
   return (
-    <div className="relative max-w-[1200px] mx-auto px-5 pt-14 pb-20">
-      {/* radial glow behind hero */}
+    <div className="relative max-w-[1100px] mx-auto px-5 pt-12 pb-16">
       <div className="pointer-events-none absolute inset-x-0 -top-8 h-[520px] -z-10 hero-glow" />
 
-      {/* ── Hero ── */}
-      <div className={cn(
-        'flex gap-10 mb-16',
-        user ? 'flex-col md:flex-row items-start' : 'flex-col md:flex-row items-center gap-14'
-      )}>
-        <div className="flex-1 text-center md:text-left">
-          <p className="text-[0.68rem] font-bold tracking-[0.2em] uppercase text-muted-foreground mb-5">
-            Thai language reference
-          </p>
+      <div className="flex flex-col md:flex-row md:items-center gap-10 mb-16">
+        <div className="flex-1 min-w-0">
           <h1 className="text-5xl md:text-6xl font-serif font-normal mb-5 leading-tight">
-            Learn Thai,<br/>
-            <em className="text-primary not-italic font-medium">word by word.</em>
+            Learn Thai,<br />
+            <em className="text-primary-ink not-italic font-medium">word by word.</em>
           </h1>
-
-          {loggedOut ? (
-            /* ── Logged-out: sign-up / login as primary CTAs ── */
+          <p className="text-lg text-muted-foreground mb-7 max-w-[34ch]">
+            {user ? 'Carry on where you stopped.' : 'Flashcards, exercises and real reading passages. Free, and open without an account.'}
+          </p>
+          {user !== undefined && (
             <>
-              <p className="text-base text-muted-foreground mb-8 max-w-[420px] mx-auto md:mx-0 leading-relaxed">
-                Track your progress across 329 vocabulary words, build daily streaks, and see exactly which words need review.
+              <ContinueCard showPage={showPage} fallback={user
+                ? <Button size="lg" className="min-h-12 text-base" onClick={() => showPage('cards')}>Start with flashcards</Button>
+                : <Button size="lg" className="min-h-12 text-base" onClick={() => showPage('signup')}>Create a free account</Button>} />
+              <p className="text-base mt-5 flex flex-wrap gap-x-4">
+                {user === null && <button type="button" className={textLink} onClick={() => showPage('login')}>Log in</button>}
+                <button type="button" className={textLink} onClick={() => showPage('pathways')}>Find a starting point</button>
+                <button type="button" className={textLink} onClick={() => showPage('study')}>Browse exercises</button>
               </p>
-
-              {/* Primary CTAs */}
-              <div className="flex gap-3 flex-wrap justify-center md:justify-start mb-5">
-                <button
-                  onClick={() => showPage('signup')}
-                  className="flex items-center justify-center px-6 py-3.5 rounded-xl bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 text-sm font-semibold hover:opacity-90 transition-all shadow-lg hover:shadow-xl hover:-translate-y-0.5 cursor-pointer border-none"
-                >
-                  Create free account
-                </button>
-                <button
-                  onClick={() => showPage('login')}
-                  className="flex items-center justify-center px-6 py-3.5 rounded-xl border border-border bg-transparent text-foreground text-sm font-medium hover:bg-muted transition-colors cursor-pointer"
-                >
-                  Log in
-                </button>
-              </div>
-
-              {/* Secondary study links */}
-              <div className="flex items-center gap-1 flex-wrap justify-center md:justify-start">
-                <span className="text-xs text-muted-foreground">or explore without an account:</span>
-                <button onClick={() => showPage('cards')} className="px-2 py-0.5 text-sm text-foreground hover:text-primary transition-colors bg-transparent border-none cursor-pointer">Flashcards</button>
-                <span className="text-muted-foreground/40 text-xs">·</span>
-                <button onClick={() => showPage('grammar')} className="px-2 py-0.5 text-sm text-foreground hover:text-primary transition-colors bg-transparent border-none cursor-pointer">Grammar</button>
-                <span className="text-muted-foreground/40 text-xs">·</span>
-                <button onClick={() => showPage('quiz')} className="px-2 py-0.5 text-sm text-foreground hover:text-primary transition-colors bg-transparent border-none cursor-pointer">Quiz</button>
-              </div>
             </>
-          ) : user ? (
-            /* ── Logged-in ── */
-            <>
-              <p className="text-base text-muted-foreground mb-7 max-w-[380px] mx-auto md:mx-0 leading-relaxed">
-                Pick up where you left off. Your stats are waiting.
-              </p>
-              <div className="flex gap-3 flex-wrap justify-center md:justify-start">
-                <button
-                  onClick={() => showPage('cards')}
-                  className="flex items-center justify-center px-6 py-3.5 rounded-xl bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 text-sm font-semibold hover:opacity-90 transition-all shadow-lg hover:shadow-xl hover:-translate-y-0.5 cursor-pointer border-none"
-                >
-                  Continue Studying →
-                </button>
-                <button
-                  onClick={() => showPage('quiz')}
-                  className="flex items-center justify-center px-6 py-3.5 rounded-xl border border-border bg-transparent text-foreground text-sm font-medium hover:bg-muted transition-colors cursor-pointer"
-                >
-                  Quick Quiz
-                </button>
-              </div>
-            </>
-          ) : null /* auth still loading — avoid flash */}
+          )}
         </div>
-
-        {/* Right column: illustration (logged-out/loading) or stats card (logged-in) */}
-        {user ? (
-          <DashboardSummaryCard showPage={showPage} />
-        ) : (
-          <div className="hidden md:flex justify-center">
-            <HeroIllustration />
-          </div>
-        )}
+        {user ? <AccountSummary key={user.id} showPage={showPage} /> : <div className="hidden md:flex justify-center"><HeroIllustration /></div>}
       </div>
 
-      {/* ── Ornament divider ── */}
-      <div className="flex items-center gap-5 mb-10 select-none" aria-hidden="true">
-        <div className="flex-1 h-px bg-border" />
-        <span className="text-[0.9rem] tracking-[0.55em] text-muted-foreground/40 font-light pr-[0.55em]">ก ข ค ง</span>
-        <div className="flex-1 h-px bg-border" />
+      <div className="grid gap-12 md:grid-cols-2 mb-16">
+        <SuggestedNext showPage={showPage} />
+        <WeeklyGoal />
       </div>
+      <div className="mb-16"><DailyChallenge key={user?.id ?? 'guest'} showPage={showPage} /></div>
+      <div className="mb-16"><Explore showPage={showPage} /></div>
+      <div className="max-w-[640px]"><Leaderboard showPage={showPage} /></div>
 
-      {/* ── Word of the Day ── */}
-      <div className="mb-10">
-        <WordOfTheDay showPage={showPage} />
-      </div>
-
-      {/* ── Leaderboard ── */}
-      <div className="mb-10">
-        <Leaderboard currentUserId={user?.id} />
-      </div>
-
-      {/* ── Features ── */}
-      <div className="mb-6">
-        <p className="text-[0.68rem] font-bold tracking-[0.2em] uppercase text-muted-foreground mb-5">
-          What's inside
-        </p>
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-          {FEATURES.map(({ id, label, desc, Ico }) => (
-            <button
-              key={id}
-              onClick={() => showPage(id)}
-              className="group text-left p-4 md:p-5 rounded-xl border border-border bg-card hover:border-primary/20 hover:bg-accent/20 transition-all duration-200 hover:-translate-y-1 hover:shadow-md"
-            >
-              <div className="mb-3 transition-transform duration-200 group-hover:scale-110 origin-left">
-                <Ico />
-              </div>
-              <div className="font-semibold text-sm md:text-base mb-1">{label}</div>
-              <div className="text-xs text-muted-foreground leading-relaxed">{desc}</div>
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {/* ── Credit ── */}
-      <div className="mt-20 text-center border-t border-border pt-8 flex flex-col items-center gap-4">
-        <p className="text-sm text-muted-foreground">
-          Created by <span className="font-medium text-foreground">Random Noise</span>
-        </p>
-        <a
-          href="https://ko-fi.com/thaistudy"
-          target="_blank"
-          rel="noopener noreferrer"
-          className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#FF5E5B] hover:bg-[#e54e4b] text-white font-semibold text-sm transition-colors shadow-sm hover:shadow-md"
-        >
-          <span>❤️</span> Support on Ko-fi
-        </a>
+      <div className="mt-16 border-t border-border pt-6 flex flex-wrap items-center justify-between gap-4">
+        <p className="text-base text-muted-foreground">Created by <span className="text-foreground">Random Noise</span></p>
+        <a href="https://ko-fi.com/thaistudy" target="_blank" rel="noopener noreferrer" className="text-base underline underline-offset-4 py-1">Support the site on Ko-fi</a>
       </div>
     </div>
   );

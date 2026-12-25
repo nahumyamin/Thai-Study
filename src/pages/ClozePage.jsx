@@ -1,28 +1,29 @@
 import { useState, useRef, useEffect } from 'react';
-import { allVocab, topics } from '../data/vocab.js';
+import { useQuestionFocus } from '@/lib/useQuestionFocus.js';
+import { allVocab } from '../data/vocab.js';
 import { track } from '@/lib/analytics.js';
-import { useAuth } from '../context/AuthContext.jsx';
-import { recordAnswer, recordSession } from '../lib/progress.js';
+import { useRoundCredit } from '@/lib/useRoundCredit.js';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { Progress } from '@/components/ui/progress';
-import { Card, CardContent } from '@/components/ui/card';
 import { Separator } from '@/components/ui/separator';
 import ExitButton from '@/components/ExitButton';
 import { useScrollTopOnChange } from '@/lib/useScrollTopOnChange.js';
+import AnswerFeedback from '@/components/AnswerFeedback.jsx';
+import OptionGroup from '@/components/OptionGroup.jsx';
+import TopicPicker from '@/components/TopicPicker.jsx';
+import ResumeCard from '@/components/ResumeCard.jsx';
+import GuestNotice from '@/components/GuestNotice.jsx';
+import LookUp from '@/components/LookUp.jsx';
+import { shuffle } from '@/lib/random.js';
+import { useStored } from '@/lib/storage.js';
+import { useCustomLists } from '@/lib/customLists.js';
+import { selectionKey, wordsFor } from '@/lib/wordSelection.js';
+import { addMistake, vocabMistake } from '@/lib/mistakes.js';
+import { useRound } from '@/lib/useRound.js';
 import { cn } from '@/lib/utils';
 
 // Only words whose example sentence contains the word verbatim can be "blanked".
 const CLOZE_POOL = allVocab.filter(w => w.ex && w.thai && w.ex.includes(w.thai));
-
-function shuffle(arr) {
-  const a = [...arr];
-  for (let i = a.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [a[i], a[j]] = [a[j], a[i]];
-  }
-  return a;
-}
 
 // Split an example sentence into [before, after] around the first occurrence of the target.
 function blankParts(word) {
@@ -30,314 +31,238 @@ function blankParts(word) {
   return [word.ex.slice(0, i), word.ex.slice(i + word.thai.length)];
 }
 
+const STREAK_MSGS = { 5: '5 in a row', 10: '10 in a row!', 20: '20 in a row!!' };
+
 export default function ClozePage({ starred, showRomaji = true, showPage }) {
-  const { user } = useAuth();
+  const credit = useRoundCredit();
+  const { lists } = useCustomLists();
   const startTime = useRef(null);
-  const inputRef = useRef();
+  const nextRef = useRef(null);
 
   const [screen, setScreen] = useState('setup');
   useScrollTopOnChange(screen);
-  const [cTopic, setCTopic] = useState('all');
-  const [cCount, setCCount] = useState(10);
+  const [selection, setSelection] = useStored(selectionKey('cloze'), []);
+  const [count, setCount] = useStored('thai-study-cloze-count', 10);
 
   const [questions, setQuestions] = useState([]);
-  const [qIdx, setQIdx] = useState(0);
+  const [idx, setIdx] = useState(0);
   const [score, setScore] = useState(0);
   const [missed, setMissed] = useState([]);
-  const [answered, setAnswered] = useState(false);
-  const [typeVal, setTypeVal] = useState('');
-  const [typeState, setTypeState] = useState(null);
+  const [answer, setAnswer] = useState(null); // null | { kind, given? }
+  const [typed, setTyped] = useState('');
   const [streak, setStreak] = useState(0);
-  const [streakToast, setStreakToast] = useState(null);
+  const [toast, setToast] = useState(null);
 
-  const pool = CLOZE_POOL.filter(w => {
-    if (cTopic === 'all') return true;
-    if (cTopic === 'starred') return starred?.has(w.thai);
-    return w.topic === cTopic;
-  });
+  function restore(r) {
+    setQuestions(r.questions);
+    setIdx(r.idx);
+    setScore(r.score);
+    setMissed(r.missed);
+    setAnswer(r.answer);
+    setTyped(r.typed ?? '');
+    setStreak(r.streak ?? 0);
+    startTime.current = Date.now();
+    credit.reset(r.credit);
+    setScreen('play');
+  }
+  const round = useRound(
+    'cloze',
+    screen === 'play' && questions.length ? { questions, idx, score, missed, answer, typed, streak, credit: credit.value } : null,
+    (r) => restore(r),
+  );
 
-  const startGame = () => {
-    if (pool.length < 1) return;
-    const picked = shuffle(pool).slice(0, cCount > 0 ? cCount : pool.length);
-    setQuestions(picked);
-    setQIdx(0);
+  const pool = wordsFor(selection, { starred, lists }, CLOZE_POOL);
+  const roundSize = count > 0 ? Math.min(count, pool.length) : pool.length;
+
+  const begin = (words) => {
+    setQuestions(words);
+    setIdx(0);
     setScore(0);
     setMissed([]);
-    setAnswered(false);
-    setTypeVal('');
-    setTypeState(null);
+    setAnswer(null);
+    setTyped('');
     setStreak(0);
-    setStreakToast(null);
+    setToast(null);
     setScreen('play');
     startTime.current = Date.now();
-    track('cloze_start', { topic: cTopic, count: picked.length });
+    credit.reset();
+    track('cloze_start', { topic: selection.join(',') || 'all', count: words.length });
+  };
+
+  const settle = (kind, given) => {
+    if (answer) return;
+    const word = questions[idx];
+    setAnswer({ kind, given });
+    credit.add(word, kind);
+    if (kind === 'correct') {
+      const run = streak + 1;
+      setScore(s => s + 1);
+      setStreak(run);
+      if (STREAK_MSGS[run]) {
+        setToast(STREAK_MSGS[run]);
+        setTimeout(() => setToast(null), 2000);
+      }
+      return;
+    }
+    setMissed(m => [...m, word]);
+    setStreak(0);
+    if (kind === 'wrong') addMistake(vocabMistake(word, null, given, 'cloze'));
   };
 
   const submit = () => {
-    if (answered) return;
-    const word = questions[qIdx];
-    const val = typeVal.trim();
-    const isCorrect =
-      val === word.thai ||
-      val.toLowerCase() === word.rom.toLowerCase() ||
-      val.toLowerCase() === word.en.toLowerCase().split(',')[0].trim();
-    recordAnswer(user?.id, word, isCorrect);
-    setTypeState(isCorrect ? 'correct' : 'wrong');
-    setAnswered(true);
-    if (isCorrect) {
-      setScore(s => s + 1);
-      const newStreak = streak + 1;
-      setStreak(newStreak);
-      const STREAK_MSGS = { 5: '5 in a row 🔥', 10: '10 in a row! 🔥🔥', 20: '20 in a row!! 🏆' };
-      if (STREAK_MSGS[newStreak]) {
-        setStreakToast(STREAK_MSGS[newStreak]);
-        setTimeout(() => setStreakToast(null), 2000);
-      }
-    } else {
-      setMissed(m => [...m, word]);
-      setStreak(0);
-    }
+    const word = questions[idx];
+    const val = typed.trim();
+    if (!val) return;
+    settle(val === word.thai || val.toLowerCase() === word.rom.toLowerCase() ? 'correct' : 'wrong', val);
   };
 
   const next = () => {
-    if (qIdx + 1 >= questions.length) {
+    if (idx + 1 >= questions.length) {
+      round.discard();
       setScreen('results');
-    } else {
-      setQIdx(i => i + 1);
-      setAnswered(false);
-      setTypeVal('');
-      setTypeState(null);
+      return;
     }
+    setIdx(i => i + 1);
+    setAnswer(null);
+    setTyped('');
   };
 
-  const reveal = () => {
-    if (answered) return;
-    setMissed(m => [...m, questions[qIdx]]);
-    setAnswered(true);
-    setTypeState('wrong');
-    setStreak(0);
-  };
-
-  const exitToSetup = () => setScreen('setup');
-
-  const retryMissed = () => {
-    if (missed.length === 0) return;
-    setQuestions(shuffle(missed));
-    setQIdx(0);
-    setScore(0);
-    setMissed([]);
-    setAnswered(false);
-    setTypeVal('');
-    setTypeState(null);
-    setStreak(0);
-    setStreakToast(null);
-    setScreen('play');
-    startTime.current = Date.now();
-  };
+  useQuestionFocus(nextRef, !!answer, screen === 'play' ? idx : null);
 
   useEffect(() => {
-    if (screen === 'results' && questions.length > 0) {
-      const secs = startTime.current ? Math.round((Date.now() - startTime.current) / 1000) : 0;
-      recordSession(user?.id, 'cloze', questions.length, score, secs);
-      track('cloze_complete', {
-        score,
-        total: questions.length,
-        pct: Math.round((score / questions.length) * 100),
-        topic: cTopic,
-      });
-    }
+    if (screen !== 'results' || questions.length === 0) return;
+    const secs = startTime.current ? Math.round((Date.now() - startTime.current) / 1000) : 0;
+    credit.finish('cloze', questions.length, secs);
+    track('cloze_complete', {
+      score,
+      total: questions.length,
+      pct: Math.round((score / questions.length) * 100),
+      topic: selection.join(',') || 'all',
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [screen]);
 
-  useEffect(() => {
-    if (screen === 'play' && !answered) inputRef.current?.focus();
-  }, [screen, qIdx, answered]);
-
-  const pct = questions.length > 0 ? Math.round((score / questions.length) * 100) : 0;
-  const msg = pct >= 90 ? 'Excellent! You know these words in context.' :
-    pct >= 70 ? 'Good work! Review the ones you missed.' :
-    pct >= 50 ? 'Getting there. Focus on the missed words.' :
-    'Keep practicing — context makes words stick.';
-
-  // ── Setup ────────────────────────────────────────────────────────
   if (screen === 'setup') {
     return (
       <Shell>
-        <div className="max-w-[520px]">
-          <p className="text-sm text-muted-foreground mb-2 leading-relaxed">
-            A word is removed from an example sentence — fill in the blank from context.
-            Producing the word inside a real sentence builds stronger recall than isolated word lists.
-          </p>
-          <p className="text-xs text-muted-foreground mb-6">
-            Want to browse the words first?{' '}
-            <button className="underline underline-offset-2 hover:text-foreground transition-colors" onClick={() => showPage('cards')}>
-              Open Flashcards
-            </button>.
-          </p>
-
-          <Card className="mb-4">
-            <CardContent className="pt-4">
-              <span className="block text-[0.75rem] font-semibold tracking-widest uppercase text-muted-foreground mb-3">Topic</span>
-              <div className="flex flex-wrap gap-1.5">
-                <Button size="sm" variant={cTopic === 'all' ? 'default' : 'outline'} onClick={() => setCTopic('all')}>All</Button>
-                <Button size="sm" variant={cTopic === 'starred' ? 'default' : 'outline'} onClick={() => setCTopic('starred')}>
-                  ★ My List ({starred?.size ?? 0})
-                </Button>
-                {Object.entries(topics).map(([key, val]) => (
-                  <Button key={key} size="sm" variant={cTopic === key ? 'default' : 'outline'} onClick={() => setCTopic(key)}>
-                    {val.label}
-                  </Button>
-                ))}
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card className="mb-6">
-            <CardContent className="pt-4">
-              <span className="block text-[0.75rem] font-semibold tracking-widest uppercase text-muted-foreground mb-3">Number of sentences</span>
-              <div className="flex flex-wrap gap-1.5">
-                {[10, 20, 30, 0].map(n => (
-                  <Button key={n} size="sm" variant={cCount === n ? 'default' : 'outline'} onClick={() => setCCount(n)}>
-                    {n === 0 ? 'All' : n}
-                  </Button>
-                ))}
-              </div>
-            </CardContent>
-          </Card>
-
-          <Button className="w-full" onClick={startGame} disabled={pool.length < 1}>
-            {pool.length < 1 ? 'No sentences for this topic' : `Start — ${pool.length} available →`}
+        <p className="text-base text-muted-foreground mb-6 leading-relaxed">
+          A word is removed from an example sentence. Fill in the blank from context: producing a word
+          inside a real sentence builds stronger recall than isolated lists.
+        </p>
+        <ResumeCard round={round.saved} unit="sentence" onResume={round.resume} onDiscard={round.discard} />
+        <GuestNotice showPage={showPage} />
+        <div className="space-y-6">
+          <OptionGroup
+            label="Sentences"
+            value={count}
+            onChange={setCount}
+            options={[10, 20, 30, 0].map(n => ({ value: n, label: n === 0 ? 'All' : String(n) }))}
+          />
+          <Button size="lg" className="w-full min-h-12 text-base" onClick={() => begin(shuffle(pool).slice(0, roundSize))} disabled={pool.length < 1}>
+            {pool.length < 1 ? 'No sentences for this selection' : `Start · ${roundSize} sentence${roundSize === 1 ? '' : 's'}`}
           </Button>
+          <TopicPicker selection={selection} onChange={setSelection} starred={starred} source={CLOZE_POOL} wordCount={pool.length} unit="sentences" />
         </div>
+        <p className="text-sm text-muted-foreground mt-6">
+          Only words that appear in their own example sentence can be used here, so counts are lower than in Flashcards.
+        </p>
       </Shell>
     );
   }
 
-  // ── Results ──────────────────────────────────────────────────────
   if (screen === 'results') {
+    const pct = questions.length > 0 ? Math.round((score / questions.length) * 100) : 0;
+    const msg = pct >= 90 ? 'Excellent! You know these words in context.' :
+      pct >= 70 ? 'Good work! Review the ones you missed.' :
+      pct >= 50 ? 'Getting there. Focus on the missed words.' :
+      'Keep practising. Context makes words stick.';
     return (
       <Shell>
-        <div className="text-center max-w-[520px] mx-auto">
-          <div className="font-serif text-6xl italic text-primary my-4 leading-none">{score}/{questions.length}</div>
-          <div className="text-sm text-muted-foreground mb-4">{pct}% correct</div>
-          <div className="text-base text-foreground mb-6 leading-relaxed">{msg}</div>
-
-          {missed.length > 0 && (
-            <div className="text-left mb-6">
-              <div className="text-[0.75rem] font-semibold tracking-widest uppercase text-muted-foreground mb-3">
-                Words to review ({missed.length})
+        <div className="font-serif text-6xl text-primary-ink my-4 leading-none">{score}/{questions.length}</div>
+        <p className="text-base text-foreground mb-6 leading-relaxed">{pct}% correct. {msg}</p>
+        {missed.length > 0 && (
+          <div className="mb-6">
+            <h2 className="text-lg font-semibold mb-2">Words to review ({missed.length})</h2>
+            {missed.map((w, i) => (
+              <div key={i} className="flex flex-wrap items-baseline gap-x-3 py-2 border-b border-border text-base">
+                <span lang="th" className="font-thai-display text-foreground min-w-[6rem]">{w.thai}</span>
+                <span className="text-muted-foreground">{showRomaji ? `${w.rom} — ${w.en}` : w.en}</span>
               </div>
-              {missed.map((w, i) => (
-                <div key={i} className="flex items-baseline gap-3 py-2 border-b border-border text-sm">
-                  <span className="font-thai-display text-base text-foreground min-w-[6rem]">{w.thai}</span>
-                  <span className="text-muted-foreground">{showRomaji ? `${w.rom} — ${w.en}` : w.en}</span>
-                </div>
-              ))}
-            </div>
-          )}
-
-          <div className="flex gap-2 justify-center flex-wrap">
-            {missed.length > 0 && <Button className="flex-1" onClick={retryMissed}>Retry missed</Button>}
-            <Button variant="outline" className="flex-1" onClick={() => setScreen('setup')}>New round</Button>
+            ))}
           </div>
+        )}
+        <div className="flex gap-2 flex-wrap">
+          {missed.length > 0 && <Button size="lg" className="flex-1" onClick={() => begin(shuffle(missed))}>Retry missed</Button>}
+          <Button size="lg" variant={missed.length ? 'outline' : 'default'} className="flex-1" onClick={() => setScreen('setup')}>New round</Button>
         </div>
       </Shell>
     );
   }
 
-  // ── Play ─────────────────────────────────────────────────────────
-  const q = questions[qIdx];
+  const q = questions[idx];
   if (!q) return null;
   const [before, after] = blankParts(q);
-  const progress = (qIdx / questions.length) * 100;
 
   return (
     <Shell>
-      {streakToast && (
-        <div className="fixed top-20 left-0 right-0 flex justify-center z-[300] pointer-events-none">
-          <div className="animate-streak-toast px-5 py-2.5 rounded-2xl bg-foreground text-background font-semibold text-sm shadow-xl">
-            {streakToast}
-          </div>
+      {toast && (
+        <div role="status" className="fixed top-20 left-0 right-0 flex justify-center z-[300] pointer-events-none">
+          <div className="animate-streak-toast px-5 py-2.5 rounded-lg bg-foreground text-background font-semibold text-sm shadow-xl">{toast}</div>
         </div>
       )}
+      <div className="flex justify-between items-center mb-2 text-sm text-muted-foreground">
+        <span>Sentence {idx + 1} of {questions.length} · <strong className="text-foreground">{score} correct</strong></span>
+        <ExitButton onClick={() => { round.refresh(); setScreen('setup'); }} label="Save and exit" />
+      </div>
+      <Progress value={(idx / questions.length) * 100} aria-label="Round progress" className="h-1.5 mb-6" />
 
-      <div className="max-w-[520px]">
-        <div className="flex justify-end mb-2">
-          <ExitButton onClick={exitToSetup} />
+      <div role="group" aria-label="Question" data-question tabIndex={-1} className="rounded-lg border border-border bg-card p-6 text-center mb-4">
+        <h2 className="text-sm text-muted-foreground mb-3">Fill in the missing word: “{q.en}”</h2>
+        <div lang="th" className="font-thai-display text-xl text-foreground">
+          {before}
+          <span className={cn('inline-block mx-1 px-2 min-w-14 border-b-2 border-foreground text-center', answer && 'font-semibold bg-accent')}>
+            {answer ? q.thai : <><span aria-hidden>⋯</span><span className="sr-only">blank</span></>}
+          </span>
+          {after}
         </div>
-        <Progress value={progress} className="h-1 mb-6 rounded-sm" />
-        <div className="flex justify-between items-baseline mb-4 text-sm text-muted-foreground">
-          <span>Sentence {qIdx + 1} of {questions.length}</span>
-          <span className="font-semibold text-foreground">{score} correct</span>
-        </div>
+      </div>
 
-        <Card className="mb-4">
-          <CardContent className="pt-6 pb-6">
-            <div className="text-[0.72rem] tracking-widest uppercase text-muted-foreground mb-3 text-center">
-              Fill in the missing word
-            </div>
-            <div className="font-thai-display text-xl text-foreground leading-relaxed text-center">
-              {before}
-              <span className={cn(
-                'inline-block align-baseline mx-1 px-2 min-w-[3.5rem] border-b-2 text-center',
-                answered
-                  ? (typeState === 'correct' ? 'border-green-600 text-green-700' : 'border-red-600 text-red-700')
-                  : 'border-primary text-primary'
-              )}>
-                {answered ? q.thai : '⋯'}
-              </span>
-              {after}
-            </div>
-            <div className="text-sm text-muted-foreground text-center mt-3">
-              Hint: {q.en}{showRomaji && answered ? ` — ${q.rom}` : ''}
-            </div>
-          </CardContent>
-        </Card>
-
-        <Input
-          ref={inputRef}
-          className={cn(
-            'rounded-none text-center text-2xl h-auto py-3 border-[1.5px] focus-visible:ring-0',
-            typeState === 'correct' && 'border-green-600 bg-green-50 text-green-900',
-            typeState === 'wrong' && 'border-red-600 bg-red-50 text-red-900'
-          )}
+      <form onSubmit={e => { e.preventDefault(); if (!answer) submit(); }}>
+        <label htmlFor="cloze-answer" className="block text-sm text-muted-foreground mb-1.5">Missing word, in Thai or romanized</label>
+        <input
+          id="cloze-answer"
+          key={idx}
+          autoFocus
           type="text"
-          value={typeVal}
-          onChange={e => setTypeVal(e.target.value)}
-          onKeyDown={e => { if (e.key === 'Enter') { answered ? next() : submit(); } }}
-          placeholder="พิมพ์คำที่หายไป…"
+          className="w-full rounded-md border-2 border-input bg-background text-center text-2xl py-3 px-3 read-only:bg-muted"
+          value={typed}
+          onChange={e => setTyped(e.target.value)}
+          readOnly={!!answer}
           autoComplete="off"
           autoCorrect="off"
+          autoCapitalize="none"
           spellCheck={false}
-          disabled={answered}
         />
-        <div className="text-xs text-muted-foreground text-center mt-1">
-          Use your Thai keyboard, or romanized spelling is accepted
-        </div>
+        {!answer && <Button type="submit" size="lg" className="w-full mt-3" disabled={!typed.trim()}>Check</Button>}
+      </form>
 
-        <div className="text-center text-sm min-h-[1.5rem] my-3">
-          {answered && (typeState === 'correct'
-            ? <span className="text-green-700 font-semibold">Correct!</span>
-            : <span className="text-muted-foreground">Answer: <span className="font-thai-display text-foreground">{q.thai}</span>{showRomaji && ` (${q.rom})`}</span>
-          )}
-        </div>
-
-        {!answered ? (
-          <div>
-            <Button className="w-full" onClick={submit}>Check →</Button>
-            <button
-              className="w-full text-sm text-muted-foreground bg-transparent border-none cursor-pointer py-2 underline mt-1"
-              onClick={reveal}
-            >
-              Reveal answer
-            </button>
-          </div>
-        ) : (
-          <Button className="w-full" onClick={next}>
-            {qIdx + 1 >= questions.length ? 'See results →' : 'Next →'}
+      {answer ? (
+        <>
+          <AnswerFeedback kind={answer.kind}>
+            <p><span lang="th" className="font-semibold text-lg">{q.thai}</span>{showRomaji && ` (${q.rom})`} means “{q.en}”.</p>
+            {answer.kind === 'wrong' && <p>You wrote “{answer.given}”.</p>}
+          </AnswerFeedback>
+          <Button ref={nextRef} size="lg" className="w-full mb-3" onClick={next}>
+            {idx + 1 >= questions.length ? 'See results' : 'Next sentence'}
           </Button>
-        )}
-      </div>
+          <LookUp from="cloze" fromLabel={`Fill the Blank, sentence ${idx + 1}`} showPage={showPage}
+            links={[{ page: 'passages', label: 'Find it in a passage', opts: { q: q.thai } }, { page: 'grammar', label: 'Grammar guide' }]} />
+        </>
+      ) : (
+        <button type="button" className="w-full text-sm text-muted-foreground py-3 mt-1 underline underline-offset-4 cursor-pointer" onClick={() => settle('skipped')}>
+          Skip and show the answer
+        </button>
+      )}
     </Shell>
   );
 }
@@ -346,10 +271,10 @@ function Shell({ children }) {
   return (
     <div className="max-w-[1200px] mx-auto px-5 py-8">
       <h1 className="text-3xl font-serif font-normal mb-1">
-        Fill the <em className="text-primary not-italic font-medium">Blank</em>
+        Fill the <em className="text-primary-ink not-italic font-medium">Blank</em>
       </h1>
       <Separator className="mb-6" />
-      {children}
+      <div className="max-w-[600px]">{children}</div>
     </div>
   );
 }

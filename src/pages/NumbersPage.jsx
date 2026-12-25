@@ -8,7 +8,7 @@ export default function NumbersPage() {
   return (
     <div className="max-w-[1200px] mx-auto px-5 py-8">
       <h1 className="text-3xl font-serif font-normal mb-1">
-        Thai <em className="text-primary not-italic font-medium">Numbers</em>
+        Thai <em className="text-primary-ink not-italic font-medium">Numbers</em>
       </h1>
       <Separator className="mb-4" />
       <p className="text-sm text-muted-foreground leading-relaxed mb-8">{NUMBERS_INTRO}</p>
@@ -20,14 +20,14 @@ export default function NumbersPage() {
             <Card key={d.arabic} className="rounded-none shadow-none">
               <CardContent className="flex flex-col items-center text-center gap-0.5 p-2">
                 <span
-                  className="text-primary leading-snug"
+                  className="text-primary-ink leading-snug"
                   style={{ fontSize: d.small ? '1.2rem' : '1.75rem' }}
                 >
                   {d.thai}
                 </span>
                 <span className="text-xs font-semibold text-muted-foreground">{d.arabic}</span>
                 <span className="text-base text-foreground">{d.word}</span>
-                {showRomaji && <span className="text-[0.68rem] italic text-muted-foreground">{d.rom}</span>}
+                {showRomaji && <span className="text-xs italic text-muted-foreground">{d.rom}</span>}
               </CardContent>
             </Card>
           ))}
@@ -45,8 +45,8 @@ export default function NumbersPage() {
                 {rule.examples.map((ex, j) => (
                   <div key={j} className="flex flex-col">
                     <span className="text-base text-foreground">{ex.thai}</span>
-                    {showRomaji && <span className="text-[0.7rem] italic text-muted-foreground">{ex.rom}</span>}
-                    <span className="text-[0.78rem] text-muted-foreground">{ex.en}</span>
+                    {showRomaji && <span className="text-xs italic text-muted-foreground">{ex.rom}</span>}
+                    <span className="text-xs text-muted-foreground">{ex.en}</span>
                   </div>
                 ))}
               </div>
@@ -64,7 +64,7 @@ export default function NumbersPage() {
                 <div className="font-semibold text-sm text-foreground mb-1">{card.title}</div>
                 <div className="text-sm text-muted-foreground leading-relaxed mb-1">{card.body}</div>
                 <div className="text-base text-foreground mt-1">{card.ex}</div>
-                {showRomaji && <div className="text-[0.7rem] italic text-muted-foreground">{card.rom}</div>}
+                {showRomaji && <div className="text-xs italic text-muted-foreground">{card.rom}</div>}
               </CardContent>
             </Card>
           ))}

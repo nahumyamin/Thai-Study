@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useState } from 'react';
-import { supabase } from '../lib/supabase.js';
+import { authRedirect, supabase } from '../lib/supabase.js';
 
 const AuthContext = createContext(null);
 
@@ -17,6 +17,8 @@ async function ensureProfile(user) {
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(undefined); // undefined = loading
+  // True after opening a "reset your password" email link
+  const [recovering, setRecovering] = useState(authRedirect.recovery);
 
   useEffect(() => {
     if (!supabase) { setUser(null); return; }
@@ -27,7 +29,8 @@ export function AuthProvider({ children }) {
       if (u) ensureProfile(u);
     });
 
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === 'PASSWORD_RECOVERY') setRecovering(true);
       const u = session?.user ?? null;
       setUser(u);
       if (u) ensureProfile(u);
@@ -43,6 +46,12 @@ export function AuthProvider({ children }) {
       options: { redirectTo: window.location.origin + window.location.pathname },
     });
 
+  // Where email links should land: the site root, whatever page we are on
+  const homeUrl = window.location.origin + import.meta.env.BASE_URL;
+  const requestPasswordReset = (email) => supabase.auth.resetPasswordForEmail(email, { redirectTo: homeUrl });
+  const updatePassword = (password) => supabase.auth.updateUser({ password });
+  const endRecovery = () => setRecovering(false);
+
   const signOut = async () => {
     // scope:'local' clears session locally without a server-side redirect
     await supabase?.auth.signOut({ scope: 'local' });
@@ -51,7 +60,7 @@ export function AuthProvider({ children }) {
   };
 
   return (
-    <AuthContext.Provider value={{ user, signInWithGoogle, signOut }}>
+    <AuthContext.Provider value={{ user, signInWithGoogle, signOut, recovering, endRecovery, requestPasswordReset, updatePassword, linkError: authRedirect.error }}>
       {children}
     </AuthContext.Provider>
   );

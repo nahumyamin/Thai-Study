@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 
 // Charmonman, Srisakdi, Mali, Chonburi are only needed for this game page
 const GAME_FONTS_URL = 'https://fonts.googleapis.com/css2?family=Charmonman:wght@400;700&family=Srisakdi&family=Mali:wght@400;600&family=Chonburi&display=swap';
@@ -11,21 +11,16 @@ function useLazyFonts(url) {
     document.head.appendChild(link);
   }, [url]);
 }
+import { useQuestionFocus } from '@/lib/useQuestionFocus.js';
 import { FONT_GAME_WORDS, FONT_GAME_FONTS, FONT_GAME_INTRO, ROUND_SIZE } from '../data/fontGame.js';
 import { Button } from '@/components/ui/button';
 import { useRomaji } from '../context/RomajiContext.jsx';
 import ExitButton from '@/components/ExitButton';
 import { useScrollTopOnChange } from '@/lib/useScrollTopOnChange.js';
-import { cn } from '@/lib/utils';
-
-function shuffle(arr) {
-  const a = [...arr];
-  for (let i = a.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [a[i], a[j]] = [a[j], a[i]];
-  }
-  return a;
-}
+import AnswerFeedback from '@/components/AnswerFeedback.jsx';
+import ChoiceButton from '@/components/ChoiceButton.jsx';
+import { shuffle } from '@/lib/random.js';
+import { logStudy } from '@/lib/activity.js';
 
 function buildRound() {
   const pool = shuffle([...FONT_GAME_WORDS]);
@@ -43,15 +38,15 @@ function IntroScreen({ onStart, showPage }) {
   return (
     <div className="max-w-xl mx-auto px-4 py-8">
       <h1 className="text-3xl font-serif font-normal mb-1">
-        Font <em className="text-primary not-italic font-medium">Recognition</em>
+        Font <em className="text-primary-ink not-italic font-medium">Recognition</em>
       </h1>
       <div className="h-px bg-border my-4" />
       <p className="text-sm text-muted-foreground leading-relaxed mb-6">{FONT_GAME_INTRO}</p>
 
       {/* Font preview strip */}
-      <div className="rounded-xl border border-border bg-card p-4 mb-8">
-        <div className="text-[0.65rem] font-semibold uppercase tracking-widest text-muted-foreground mb-3">
-          The same word across 5 fonts
+      <div className="rounded-lg border border-border bg-card p-4 mb-8">
+        <div className="text-xs font-semibold text-muted-foreground mb-3">
+          The same word in {FONT_GAME_FONTS.length} typefaces
         </div>
         <div className="grid grid-cols-5 gap-2">
           {FONT_GAME_FONTS.map(f => (
@@ -62,7 +57,7 @@ function IntroScreen({ onStart, showPage }) {
               >
                 น้ำ
               </span>
-              <span className="text-[0.58rem] text-muted-foreground text-center leading-tight">{f.label}</span>
+              <span className="text-xs text-muted-foreground text-center leading-tight">{f.label}</span>
             </div>
           ))}
         </div>
@@ -72,7 +67,7 @@ function IntroScreen({ onStart, showPage }) {
         <p className="text-xs text-muted-foreground mb-6">
           New to reading Thai script?{' '}
           <button
-            className="underline underline-offset-2 hover:text-foreground transition-colors cursor-pointer bg-transparent border-none"
+            className="underline underline-offset-4 py-1 hover:text-foreground transition-colors cursor-pointer bg-transparent border-none"
             onClick={() => showPage('pronunciation')}
           >
             Review the Pronunciation guide
@@ -109,6 +104,9 @@ function GameScreen({ questions, onFinish, onExit }) {
   const [picked, setPicked] = useState(null); // null | index
   const [score, setScore] = useState(0);
 
+  const nextRef = useRef(null);
+  useQuestionFocus(nextRef, picked !== null, current);
+
   const q = questions[current];
   const isCorrect = picked !== null && q.choices[picked].thai === q.word.thai;
 
@@ -120,15 +118,12 @@ function GameScreen({ questions, onFinish, onExit }) {
 
   const handleNext = () => {
     if (current + 1 >= questions.length) {
-      onFinish(score + (isCorrect ? 0 : 0)); // score already updated
+      onFinish(score);
     } else {
       setCurrent(c => c + 1);
       setPicked(null);
     }
   };
-
-  // Fix: score is updated in handlePick but we read it after state flush
-  const finalScore = score + (picked !== null && isCorrect ? 0 : 0);
 
   return (
     <div className="max-w-xl mx-auto px-4 py-6">
@@ -146,13 +141,13 @@ function GameScreen({ questions, onFinish, onExit }) {
 
       {/* Font label */}
       <div className="text-center mb-2">
-        <span className="text-[0.65rem] font-semibold uppercase tracking-widest text-muted-foreground">
+        <span className="text-xs font-semibold text-muted-foreground">
           Font: {q.font.label} — {q.font.style}
         </span>
       </div>
 
       {/* The word */}
-      <div className="flex justify-center mb-8">
+      <div role="group" aria-label="Question" data-question tabIndex={-1} className="flex justify-center mb-8">
         <div className="text-[5rem] leading-none text-foreground select-none py-4">
           <span style={{ fontFamily: `'${q.font.family}', serif` }}>
             {q.word.thai}
@@ -160,46 +155,36 @@ function GameScreen({ questions, onFinish, onExit }) {
         </div>
       </div>
 
-      {/* After answer: show word in standard font for comparison */}
-      {picked !== null && (
-        <div className="flex items-center justify-center gap-3 mb-5 text-sm text-muted-foreground">
-          <span>Standard (Sarabun):</span>
-          <span className="text-xl text-foreground font-thai-display">{q.word.thai}</span>
-          {showRomaji && <span className="text-muted-foreground">— {q.word.rom}</span>}
-        </div>
-      )}
-
       {/* Choices */}
-      <div className="grid grid-cols-2 gap-3 mb-6">
-        {q.choices.map((choice, i) => {
-          const correct = choice.thai === q.word.thai;
-          let state = 'idle';
-          if (picked !== null) {
-            if (correct) state = 'correct';
-            else if (picked === i) state = 'wrong';
-          }
-          return (
-            <button
-              key={i}
-              onClick={() => handlePick(i)}
-              disabled={picked !== null}
-              className={cn(
-                'py-3 px-4 rounded-xl border text-sm font-medium transition-all cursor-pointer',
-                state === 'idle'    && 'border-border bg-card hover:border-primary/40 hover:bg-muted/40',
-                state === 'correct' && 'border-emerald-500 bg-emerald-50 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300',
-                state === 'wrong'   && 'border-red-400 bg-red-50 text-red-800 dark:bg-red-950/40 dark:text-red-300',
-                picked !== null && state === 'idle' && 'opacity-40',
-              )}
-            >
-              {choice.en}
-            </button>
-          );
-        })}
+      <div className="grid grid-cols-2 gap-3">
+        {q.choices.map((choice, i) => (
+          <ChoiceButton
+            key={choice.thai}
+            state={picked === null ? 'idle' : choice.thai === q.word.thai ? 'correct' : picked === i ? 'wrong' : 'other'}
+            picked={picked === i}
+            onClick={() => handlePick(i)}
+          >
+            {choice.en}
+          </ChoiceButton>
+        ))}
       </div>
 
       {picked !== null && (
-        <Button className="w-full" onClick={handleNext}>
-          {current + 1 >= questions.length ? 'See results →' : 'Next →'}
+        <AnswerFeedback kind={isCorrect ? 'correct' : 'wrong'}>
+          <p>
+            In a standard typeface this is{' '}
+            <span lang="th" className="text-xl font-thai-display">{q.word.thai}</span>
+            {showRomaji && ` (${q.word.rom})`}, “{q.word.en}”.
+          </p>
+          {!isCorrect && (
+            <p>You chose “{q.choices[picked].en}”, which is <span lang="th" className="text-xl font-thai-display">{q.choices[picked].thai}</span>.</p>
+          )}
+        </AnswerFeedback>
+      )}
+
+      {picked !== null && (
+        <Button ref={nextRef} size="lg" className="w-full" onClick={handleNext}>
+          {current + 1 >= questions.length ? 'See results' : 'Next word'}
         </Button>
       )}
     </div>
@@ -212,14 +197,13 @@ export default function FontGamePage({ showPage }) {
   const [screen, setScreen] = useState('intro'); // intro | game | results
   useScrollTopOnChange(screen);
   const [score, setScore]   = useState(0);
-  const questions = useMemo(buildRound, [screen === 'game']);
+  const [questions, setQuestions] = useState([]);
 
-  const handleStart    = () => setScreen('game');
-  const handleFinish   = (s) => { setScore(s); setScreen('results'); };
-  const handlePlayAgain = () => setScreen('game');
+  const handleStart    = () => { setQuestions(buildRound()); setScreen('game'); };
+  const handleFinish   = (s) => { setScore(s); logStudy(questions.length); setScreen('results'); };
   const handleExit     = () => setScreen('intro');
 
   if (screen === 'game')    return <GameScreen questions={questions} onFinish={handleFinish} onExit={handleExit} />;
-  if (screen === 'results') return <ResultsScreen score={score} total={ROUND_SIZE} onPlayAgain={handlePlayAgain} />;
+  if (screen === 'results') return <ResultsScreen score={score} total={questions.length} onPlayAgain={handleStart} />;
   return <IntroScreen onStart={handleStart} showPage={showPage} />;
 }

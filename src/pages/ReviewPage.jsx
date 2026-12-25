@@ -1,287 +1,248 @@
-import { useState, useRef } from 'react';
-import { allVocab, topics } from '../data/vocab.js';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { topicEn } from '../data/topicLabels.js';
 import { track } from '@/lib/analytics.js';
 import { useAuth } from '../context/AuthContext.jsx';
-import { supabase } from '../lib/supabase.js';
-import { recordAnswer, recordSession } from '../lib/progress.js';
-import { REVIEW_INTERVALS } from '../lib/gamification.js';
+import { finished, queueAnswer, queueSession, useSaves } from '@/lib/saves.js';
+import { dueWords, fetchProgress, studiedWords } from '@/lib/vocabProgress.js';
+import { useCustomLists } from '@/lib/customLists.js';
+import { labelFor, wordsFor } from '@/lib/wordSelection.js';
+import { useStored } from '@/lib/storage.js';
 import ExitButton from '@/components/ExitButton';
+import SpeakButton from '@/components/SpeakButton.jsx';
+import OptionGroup from '@/components/OptionGroup.jsx';
+import { speakThai } from '@/lib/speech.js';
 import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
-import { Card, CardContent } from '@/components/ui/card';
-import { Separator } from '@/components/ui/separator';
 import { useScrollTopOnChange } from '@/lib/useScrollTopOnChange.js';
-import { cn } from '@/lib/utils';
 
-const vocabById = new Map(allVocab.map(w => [w.id, w]));
-const vocabByThai = new Map(allVocab.map(w => [w.thai, w]));
-
-function speakThai(text) {
-  if (!('speechSynthesis' in window)) return;
-  window.speechSynthesis.cancel();
-  const utt = new SpeechSynthesisUtterance(text);
-  utt.lang = 'th-TH';
-  utt.rate = 0.85;
-  window.speechSynthesis.speak(utt);
-}
-
-function SpeakerIcon() {
-  return (
-    <svg width="20" height="20" viewBox="0 0 14 14" fill="none">
-      <path d="M2 5H4.5L8 2V12L4.5 9H2V5Z" fill="currentColor" stroke="currentColor" strokeWidth="1.2" strokeLinejoin="round" />
-      <path d="M10 4.5C10.8 5.3 11.3 6.1 11.3 7C11.3 7.9 10.8 8.7 10 9.5" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
-    </svg>
-  );
-}
-
-export default function ReviewPage({ showRomaji = true, showPage }) {
+// Rendered with the account's id as its key, so an account change starts it afresh:
+// nothing loaded or queued for one account is ever shown to, or saved for, another.
+export default function ReviewPage({ starred, showRomaji = true, showPage }) {
   const { user } = useAuth();
+  const uid = user?.id;
+  const { statusOf } = useSaves(uid);
+  const { lists } = useCustomLists();
+  const [params, setParams] = useSearchParams();
+  const listKey = params.get('list'); // review only a custom list
   const startTime = useRef(null);
+  const showRef = useRef(null);
+  const gradeRef = useRef(null);
 
-  // 'intro' | 'loading' | 'empty' | 'review' | 'done'
-  const [screen, setScreen] = useState('intro');
+  const [screen, setScreen] = useState('intro'); // intro | review | done
   useScrollTopOnChange(screen);
-  const [queue, setQueue] = useState([]);     // full vocab entries, most-overdue first
+  const [load, setLoad] = useState({ state: 'loading', due: [], studied: 0 }); // loading | ready | error
+  const [attempt, setAttempt] = useState(0);
+  const [batch, setBatch] = useStored('thai-study-review-batch', 10); // 10 | 20 | 'all'
+  const [queue, setQueue] = useState([]);
   const [idx, setIdx] = useState(0);
   const [revealed, setRevealed] = useState(false);
   const [recalled, setRecalled] = useState(0);
+  const [reviewed, setReviewed] = useState(() => new Set()); // words saved since loading
+  const [saved, setSaved] = useState(0); // words saved in this batch
+  const [pending, setPending] = useState(null); // token of the answer being saved
+  const pendingRef = useRef(null);
 
-  // Load due words from saved progress (triggered from the intro screen)
-  const loadDue = () => {
-    if (!user || !supabase) { setScreen('empty'); return; }
-    setScreen('loading');
-    supabase
-      .from('vocab_progress')
-      .select('word_id, thai_word, mastery_level, last_seen_at')
-      .eq('user_id', user.id)
-      .then(({ data }) => {
-        const now = Date.now();
-        const due = (data ?? [])
-          .map(row => {
-            const word = vocabById.get(row.word_id) ?? vocabByThai.get(row.thai_word);
-            if (!word) return null;
-            const intervalMs = (REVIEW_INTERVALS[row.mastery_level] ?? 0) * 3_600_000;
-            const overdueBy = now - new Date(row.last_seen_at).getTime() - intervalMs;
-            return overdueBy >= 0 ? { word, overdueBy } : null;
-          })
-          .filter(Boolean)
-          .sort((a, b) => b.overdueBy - a.overdueBy)
-          .map(d => d.word);
+  useEffect(() => {
+    if (!uid) return;
+    let live = true;
+    fetchProgress(uid, 'id, word_id, thai_word, mastery_level, last_seen_at')
+      .then(rows => {
+        if (live) setLoad({ state: 'ready', due: dueWords(rows), studied: studiedWords(rows).length });
+      }, () => { if (live) setLoad({ state: 'error', due: [], studied: 0 }); });
+    return () => { live = false; };
+  }, [uid, attempt]);
 
-        if (due.length === 0) { setScreen('empty'); return; }
-        setQueue(due);
-        setIdx(0);
-        setRevealed(false);
-        setRecalled(0);
-        setScreen('review');
-        startTime.current = Date.now();
-        track('review_start', { due: due.length });
-      });
-  };
+  // Leaving the page: a save still under way must not move anything on
+  useEffect(() => () => { pendingRef.current = null; }, []);
 
-  const exitToIntro = () => {
-    window.speechSynthesis?.cancel();
-    setScreen('intro');
-  };
+  const due = useMemo(() => {
+    const only = listKey ? new Set(wordsFor([listKey], { starred, lists }).map(w => w.thai)) : null;
+    return load.due.filter(w => !reviewed.has(w) && (!only || only.has(w.thai)));
+  }, [load.due, reviewed, listKey, starred, lists]);
 
   const current = queue[idx];
 
-  const reveal = () => {
-    setRevealed(true);
-    if (current) speakThai(current.word.thai ?? current.thai);
+  useEffect(() => {
+    if (screen === 'review') (revealed ? gradeRef : showRef).current?.focus();
+  }, [screen, revealed, idx]);
+
+  const start = () => {
+    const words = batch === 'all' ? due : due.slice(0, batch);
+    setQueue(words);
+    setIdx(0);
+    setRevealed(false);
+    setRecalled(0);
+    setSaved(0);
+    setScreen('review');
+    startTime.current = Date.now();
+    track('review_start', { due: due.length, batch: words.length });
   };
 
-  const grade = (gotIt) => {
-    const word = queue[idx];
-    recordAnswer(user?.id, word, gotIt);
-    if (gotIt) setRecalled(r => r + 1);
-    if (idx + 1 >= queue.length) {
-      const correct = recalled + (gotIt ? 1 : 0);
-      const secs = startTime.current ? Math.round((Date.now() - startTime.current) / 1000) : 0;
-      recordSession(user?.id, 'review', queue.length, correct, secs);
-      track('review_complete', { total: queue.length, recalled: correct });
-      setScreen('done');
-    } else {
-      setIdx(i => i + 1);
-      setRevealed(false);
+  // Only saved words count towards the round
+  const finish = (total, correct) => {
+    pendingRef.current = null;
+    setPending(null);
+    window.speechSynthesis?.cancel();
+    if (total > 0) {
+      queueSession(uid, 'review', total, correct, Math.round((Date.now() - startTime.current) / 1000));
+      track('review_complete', { total, recalled: correct });
     }
+    setScreen(total > 0 ? 'done' : 'intro');
   };
 
-  // ── Instructions ─────────────────────────────────────────────────
+  const reveal = () => { setRevealed(true); speakThai(current.thai, {}); };
+
+  // Stays on the word until the answer is saved, or the learner stops trying
+  const grade = async (gotIt) => {
+    if (pendingRef.current !== null) return;
+    const token = queueAnswer(uid, current, gotIt);
+    pendingRef.current = token;
+    setPending(token);
+    const result = await finished(token);
+    const ok = result === 'saved';
+    // 'uncertain' means the word was just answered elsewhere, so it isn't due either
+    if (result !== 'discarded') setReviewed(r => new Set(r).add(current));
+    if (pendingRef.current !== token) return; // left the batch meanwhile
+    pendingRef.current = null;
+    setPending(null);
+    const total = saved + (ok ? 1 : 0);
+    const correct = recalled + (ok && gotIt ? 1 : 0);
+    setSaved(total);
+    setRecalled(correct);
+    if (idx + 1 >= queue.length) { finish(total, correct); return; }
+    setIdx(idx + 1);
+    setRevealed(false);
+  };
+  const saveState = pending === null ? null : statusOf(pending);
+
   if (screen === 'intro') {
     return (
       <Shell>
-        <div className="max-w-[520px]">
-          <p className="text-sm text-muted-foreground leading-relaxed mb-2">
-            Spaced review brings back words you've already studied right as you're about to forget them.
-            You'll see the English, try to recall the Thai from memory, then reveal the answer and rate
-            yourself — words you recall are pushed further out, words you forget come back sooner.
-          </p>
-          <p className="text-xs text-muted-foreground mb-6">
-            Only words that are <em>due</em> today appear here. Keep studying with{' '}
-            <button className="underline underline-offset-2 hover:text-foreground transition-colors" onClick={() => showPage('quiz')}>Quiz</button>
-            {' '}or{' '}
-            <button className="underline underline-offset-2 hover:text-foreground transition-colors" onClick={() => showPage('cards')}>Flashcards</button>
-            {' '}to add more to the rotation.
-          </p>
-          {user ? (
-            <Button onClick={loadDue}>Start review →</Button>
-          ) : (
-            <div>
-              <p className="text-sm text-muted-foreground mb-4">
-                Spaced review needs an account so your schedule can be saved between sessions.
-              </p>
-              <Button onClick={() => showPage('login')}>Sign in to start reviewing →</Button>
+        <p className="text-base text-muted-foreground leading-relaxed mb-6">
+          Words you’ve studied come back when you’re about to forget them. See the English, recall the Thai,
+          then check yourself. Words you recall wait longer before the next review.
+        </p>
+        {user === undefined && <p role="status">Checking your account…</p>}
+        {user === null && (
+          <div className="rounded-lg border border-border bg-muted p-5">
+            <h2 className="text-lg font-semibold mb-1">Spaced Review needs a free account</h2>
+            <p className="text-base mb-4">It has to remember when you last saw each word. Without an account, use Quiz, Fill the Blank and your Mistake Notebook.</p>
+            <div className="flex flex-wrap gap-2">
+              <Button size="lg" onClick={() => showPage('login')}>Log in</Button>
+              <Button size="lg" variant="outline" onClick={() => showPage('signup')}>Create a free account</Button>
+              <Button size="lg" variant="ghost" onClick={() => showPage('quiz')}>Take a quiz instead</Button>
             </div>
-          )}
-        </div>
-      </Shell>
-    );
-  }
-
-  // ── Not signed in ────────────────────────────────────────────────
-  if (screen === 'empty' && !user) {
-    return (
-      <Shell>
-        <div className="max-w-[520px] text-center mx-auto py-10">
-          <p className="text-sm text-muted-foreground mb-4">
-            Spaced review needs an account so your schedule can be saved between sessions.
-          </p>
-          <Button onClick={() => showPage('login')}>Sign in to start reviewing →</Button>
-        </div>
-      </Shell>
-    );
-  }
-
-  if (screen === 'loading') {
-    return (
-      <Shell>
-        <div className="max-w-[520px] text-center mx-auto py-16 text-sm text-muted-foreground">
-          Finding words due for review…
-        </div>
-      </Shell>
-    );
-  }
-
-  if (screen === 'empty') {
-    return (
-      <Shell>
-        <div className="max-w-[520px] text-center mx-auto py-10">
-          <div className="font-serif text-5xl italic text-emerald-500 mb-3">✓</div>
-          <h2 className="text-lg font-medium text-foreground mb-2">All caught up!</h2>
-          <p className="text-sm text-muted-foreground mb-6 leading-relaxed">
-            No words are due for review right now. Words come back on a spaced schedule —
-            keep studying with Quiz or Flashcards to add more to your rotation.
-          </p>
-          <div className="flex gap-2 justify-center flex-wrap">
-            <Button onClick={() => showPage('quiz')}>Take a quiz</Button>
-            <Button variant="outline" onClick={() => showPage('cards')}>Flashcards</Button>
           </div>
-        </div>
+        )}
+        {user && load.state === 'loading' && <p role="status" className="text-base">Finding words due for review…</p>}
+        {user && load.state === 'error' && (
+          <div role="alert" className="text-base">
+            <p className="mb-3">Your words couldn’t be loaded. Your schedule is safe.</p>
+            <Button size="lg" onClick={() => { setLoad(l => ({ ...l, state: 'loading' })); setAttempt(n => n + 1); }}>Try again</Button>
+          </div>
+        )}
+        {user && load.state === 'ready' && (
+          <>
+            {listKey && (
+              <p className="text-base mb-4">
+                Only words from <strong>{labelFor(listKey, lists)}</strong>.{' '}
+                <button type="button" className="underline underline-offset-4 cursor-pointer py-1" onClick={() => setParams({})}>Review all words</button>
+              </p>
+            )}
+            {due.length === 0 ? (
+              <>
+                <h2 className="text-xl font-serif mb-2">{load.studied === 0 ? 'No words studied yet' : 'Nothing is due right now'}</h2>
+                <p className="text-base text-muted-foreground mb-5">
+                  {listKey ? 'A word joins the schedule the first time you answer it in Quiz, Fill the Blank or Flashcards.'
+                    : load.studied === 0 ? 'Words join the schedule the first time you answer them in Quiz, Fill the Blank or Flashcards.'
+                    : `You’re up to date with all ${load.studied.toLocaleString('en-US')} words you’ve studied.`}
+                </p>
+                <Button size="lg" onClick={() => showPage('quiz')}>Take a quiz</Button>
+              </>
+            ) : (
+              <>
+                <p className="mb-5"><span className="font-serif text-4xl text-primary-ink">{due.length.toLocaleString('en-US')}</span> <span className="text-base">word{due.length === 1 ? '' : 's'} due</span></p>
+                <OptionGroup className="mb-6" label="How many now?" value={batch} onChange={setBatch}
+                  options={[{ value: 10, label: '10' }, { value: 20, label: '20' }, { value: 'all', label: `All ${due.length.toLocaleString('en-US')}` }]}
+                  hint="The most overdue words come first. The rest stay due until you get to them." />
+                <Button size="lg" className="min-h-12 text-base" onClick={start}>Review {batch === 'all' ? due.length : Math.min(batch, due.length)} word{(batch === 'all' ? due.length : Math.min(batch, due.length)) === 1 ? '' : 's'}</Button>
+              </>
+            )}
+          </>
+        )}
       </Shell>
     );
   }
 
   if (screen === 'done') {
-    const pct = queue.length > 0 ? Math.round((recalled / queue.length) * 100) : 0;
+    const more = batch === 'all' ? due.length : Math.min(batch, due.length);
     return (
       <Shell>
-        <div className="max-w-[520px] text-center mx-auto">
-          <div className="font-serif text-6xl italic text-primary my-4 leading-none">{recalled}/{queue.length}</div>
-          <div className="text-sm text-muted-foreground mb-4">{pct}% recalled from memory</div>
-          <p className="text-base text-foreground mb-6 leading-relaxed">
-            Reviewed words have been rescheduled — the ones you recalled won't come back for a while,
-            and the ones you forgot will return sooner.
-          </p>
-          <div className="flex gap-2 justify-center flex-wrap">
-            <Button onClick={() => showPage('dashboard')}>Back to dashboard</Button>
-            <Button variant="outline" onClick={() => showPage('quiz')}>Take a quiz</Button>
-          </div>
+        <p className="font-serif text-6xl text-primary-ink my-4 leading-none">{recalled}/{saved}</p>
+        <p className="text-lg mb-2">recalled from memory.</p>
+        <p className="text-base text-muted-foreground mb-6">
+          {due.length === 0 ? 'Nothing else is due.' : `${due.length.toLocaleString('en-US')} word${due.length === 1 ? '' : 's'} still due. They’ll wait.`}
+        </p>
+        <div className="flex gap-2 flex-wrap">
+          {more > 0 && <Button size="lg" onClick={start}>Review {more} more</Button>}
+          <Button size="lg" variant={more > 0 ? 'outline' : 'default'} onClick={() => showPage('dashboard')}>Dashboard</Button>
         </div>
       </Shell>
     );
   }
 
-  // ── Review screen ────────────────────────────────────────────────
   if (!current) return null;
-  const w = current;
-  const topicLabel = topics[w.topic]?.label;
-  const progress = (idx / queue.length) * 100;
 
   return (
     <Shell>
-      <div className="max-w-[520px]">
-        <div className="flex justify-end mb-2">
-          <ExitButton onClick={exitToIntro} />
-        </div>
-        <Progress value={progress} className="h-1 mb-6 rounded-sm" />
-        <div className="flex justify-between items-baseline mb-4 text-sm text-muted-foreground">
-          <span>Card {idx + 1} of {queue.length}</span>
-          <span className="font-semibold text-foreground">{recalled} recalled</span>
-        </div>
+      <div className="flex justify-between items-center mb-2 text-sm text-muted-foreground">
+        <span>Word {idx + 1} of {queue.length} · {due.length.toLocaleString('en-US')} due in total</span>
+        <ExitButton onClick={() => finish(saved, recalled)} />
+      </div>
+      <Progress value={(idx / queue.length) * 100} aria-label="Progress in this batch" className="h-1.5 mb-6" />
 
-        <Card className="mb-4">
-          <CardContent className="pt-6 pb-7 text-center">
-            <div className="text-[0.72rem] tracking-widest uppercase text-muted-foreground mb-3">
-              Recall the Thai for…
-            </div>
-            <div className="font-serif text-2xl font-normal text-foreground leading-snug">{w.en}</div>
-            {topicLabel && (
-              <div className="mt-2 inline-block text-[0.65rem] tracking-wide uppercase text-muted-foreground border border-border rounded-full px-2 py-0.5 font-thai-display">
-                {topicLabel}
+      <div className="rounded-lg border border-border bg-card p-6 mb-4 min-h-[16rem] text-center">
+        <p className="text-sm text-muted-foreground mb-3">What is the Thai for…</p>
+        <p className="font-serif text-3xl leading-snug">{current.en}</p>
+        <p className="text-sm text-muted-foreground mt-2">{topicEn(current.topic)}</p>
+        <div aria-live="polite">
+          {revealed && (
+            <div className="mt-5 border-t border-border pt-5">
+              <div className="flex items-center justify-center gap-3">
+                <span lang="th" className="font-thai-display text-4xl">{current.thai}</span>
+                <SpeakButton text={current.thai} />
               </div>
-            )}
-
-            {/* Answer — hidden until revealed */}
-            <div className={cn('transition-all duration-300 mt-5', revealed ? 'opacity-100' : 'opacity-0 select-none pointer-events-none h-0 mt-0 overflow-hidden')}>
-              <Separator className="mb-4" />
-              <div className="flex items-center justify-center gap-2">
-                <span className="font-thai-display text-3xl text-foreground">{w.thai}</span>
-                <button
-                  onClick={() => speakThai(w.thai)}
-                  className="text-primary/70 hover:text-primary transition-colors"
-                  aria-label="Play pronunciation"
-                >
-                  <SpeakerIcon />
-                </button>
-              </div>
-              {showRomaji && w.rom && <div className="text-sm italic text-muted-foreground mt-1">{w.rom}</div>}
-              {w.ex && <div className="font-thai-display text-base text-muted-foreground mt-3 leading-relaxed">{w.ex}</div>}
+              {showRomaji && current.rom && <p className="text-base italic text-muted-foreground mt-1">{current.rom}</p>}
+              {current.ex && <p lang="th" className="text-lg mt-3">{current.ex}</p>}
             </div>
-          </CardContent>
-        </Card>
+          )}
+        </div>
+      </div>
 
-        {!revealed ? (
-          <Button className="w-full" onClick={reveal}>Show answer</Button>
-        ) : (
-          <div className="grid grid-cols-2 gap-2">
-            <Button
-              variant="outline"
-              className="border-red-500/40 text-red-700 hover:bg-red-50 hover:text-red-800 dark:text-red-400"
-              onClick={() => grade(false)}
-            >
-              Forgot
-            </Button>
-            <Button
-              className="bg-emerald-600 hover:bg-emerald-500 text-white"
-              onClick={() => grade(true)}
-            >
-              Got it
-            </Button>
+      {!revealed
+        ? <Button ref={showRef} size="lg" className="w-full min-h-12 text-base" onClick={reveal}>Show answer</Button>
+        : (
+          <div ref={gradeRef} tabIndex={-1} role="group" aria-label="Did you recall it?" className="grid grid-cols-2 gap-2 outline-none">
+            <Button size="lg" variant="outline" aria-disabled={!!saveState} className="min-h-12 text-base aria-disabled:opacity-50" onClick={() => grade(false)}>✗ Forgot</Button>
+            <Button size="lg" aria-disabled={!!saveState} className="min-h-12 text-base aria-disabled:opacity-50" onClick={() => grade(true)}>✓ Got it</Button>
           </div>
         )}
-      </div>
+      <p role="status" className="text-sm text-muted-foreground mt-3">
+        {saveState === 'saving' ? 'Saving your answer…'
+          : saveState === 'failed' ? 'We couldn’t confirm that this answer was saved. Choose “Try again” below, or “Stop trying” to move on. A request that was already sent may still go through.'
+          : `${saved ? `${saved} word${saved === 1 ? '' : 's'} saved. ` : ''}You can exit at any time.`}
+      </p>
     </Shell>
   );
 }
 
 function Shell({ children }) {
   return (
-    <div className="max-w-[1200px] mx-auto px-5 py-8">
-      <h1 className="text-3xl font-serif font-normal mb-1">
-        Spaced <em className="text-primary not-italic font-medium">Review</em>
+    <div className="max-w-[640px] mx-auto px-5 py-8">
+      <h1 className="text-3xl font-serif font-normal mb-4">
+        Spaced <em className="text-primary-ink not-italic font-medium">Review</em>
       </h1>
-      <Separator className="mb-6" />
       {children}
     </div>
   );

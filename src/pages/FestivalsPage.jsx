@@ -1,63 +1,35 @@
 import { useState } from 'react';
+import { Check, ChevronDown } from 'lucide-react';
+import SpeakButton from '@/components/SpeakButton.jsx';
+import { useOpenItem } from '@/lib/useOpenItem.js';
 import { FESTIVALS, FESTIVALS_INTRO, TYPE_META, MONTHS } from '../data/festivals.js';
 import { Separator } from '@/components/ui/separator';
 import { useRomaji } from '../context/RomajiContext.jsx';
 import { cn } from '@/lib/utils';
 
-// ── Year-at-a-glance timeline ─────────────────────────────────────
-function YearTimeline({ activeFilter, onSelect }) {
+// ── Year at a glance ──────────────────────────────────────────────
+function YearTimeline({ onSelect }) {
   return (
-    <div className="relative mb-10">
-      {/* Month ruler */}
-      <div className="grid grid-cols-12 border border-border rounded-lg overflow-hidden">
-        {MONTHS.map((m, i) => {
-          const monthFestivals = FESTIVALS.filter(f => f.month === i + 1);
-          const hasEvent = monthFestivals.length > 0;
-          return (
-            <div
-              key={m}
-              className={cn(
-                'flex flex-col items-center py-2 border-r border-border last:border-r-0 relative',
-                hasEvent ? 'bg-muted/30' : 'bg-card'
-              )}
-            >
-              <span className="text-[0.6rem] font-semibold text-muted-foreground mb-1">{m}</span>
-              {/* Dot(s) for each festival */}
-              <div className="flex flex-col items-center gap-0.5">
-                {monthFestivals.map(f => (
-                  <button
-                    key={f.id}
-                    onClick={() => onSelect(f.id)}
-                    title={f.name}
-                    className="w-2.5 h-2.5 rounded-full transition-transform hover:scale-125"
-                    style={{ backgroundColor: TYPE_META[f.type].color }}
-                  />
-                ))}
-                {monthFestivals.length === 0 && (
-                  <div className="w-2.5 h-2.5" />
-                )}
-              </div>
-            </div>
-          );
-        })}
-      </div>
-      {/* Legend */}
-      <div className="flex flex-wrap gap-x-4 gap-y-1.5 mt-3">
-        {Object.entries(TYPE_META).map(([key, meta]) => (
-          <button
-            key={key}
-            onClick={() => onSelect(key === activeFilter ? null : key, true)}
-            className={cn(
-              'flex items-center gap-1.5 text-xs transition-opacity',
-              activeFilter && activeFilter !== key ? 'opacity-40' : 'opacity-100'
-            )}
-          >
-            <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: meta.color }} />
-            <span className="text-muted-foreground">{meta.label}</span>
-          </button>
-        ))}
-      </div>
-    </div>
+    <ol className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-6 gap-y-3 mb-10" aria-label="The year at a glance">
+      {MONTHS.map((m, i) => {
+        const inMonth = FESTIVALS.filter(f => f.month === i + 1);
+        if (!inMonth.length) return null;
+        return (
+          <li key={m} className="border-t-2 border-primary pt-1">
+            <span className="text-sm font-semibold">{m}</span>
+            <ul>
+              {inMonth.map(f => (
+                <li key={f.id}>
+                  <button type="button" onClick={() => onSelect(f.id)} className="text-left text-sm py-1.5 underline underline-offset-4 decoration-muted-foreground hover:decoration-2 cursor-pointer">
+                    {f.name}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </li>
+        );
+      })}
+    </ol>
   );
 }
 
@@ -67,7 +39,8 @@ function VocabRow({ v }) {
   return (
     <div className="py-2 border-b border-border/50 last:border-0">
       <div className="flex items-baseline gap-2 flex-wrap">
-        <span className="font-thai-display text-lg text-foreground leading-snug">{v.thai}</span>
+        <SpeakButton text={v.thai} size="sm" className="self-center" />
+        <span lang="th" className="font-thai-display text-lg text-foreground">{v.thai}</span>
         {showRomaji && <span className="text-xs italic text-muted-foreground">{v.rom}</span>}
       </div>
       <span className="text-sm text-muted-foreground">{v.en}</span>
@@ -77,29 +50,32 @@ function VocabRow({ v }) {
 
 // ── Festival card ─────────────────────────────────────────────────
 function FestivalCard({ festival, isHighlighted }) {
-  const [open, setOpen] = useState(false);
+  // Opens by itself when it is the one that was asked for
+  const [toggled, setToggled] = useState(null);
+  const open = toggled ?? isHighlighted;
+  const setOpen = (fn) => setToggled(fn(open));
   const meta = TYPE_META[festival.type];
 
   return (
     <div
       id={`festival-${festival.id}`}
+      tabIndex={-1}
       className={cn(
-        'rounded-xl border bg-card overflow-hidden transition-shadow',
+        'scroll-mt-32 rounded-lg border bg-card overflow-hidden transition-shadow',
         isHighlighted ? 'border-primary shadow-md ring-1 ring-primary/30' : 'border-border hover:shadow-sm'
       )}
     >
       {/* Header */}
-      <div
-        className="flex items-center gap-4 p-5 cursor-pointer"
+      <button
+        type="button"
+        aria-expanded={open}
+        className="w-full text-left flex items-center gap-4 p-5 cursor-pointer hover:bg-accent -outline-offset-4"
         onClick={() => setOpen(o => !o)}
       >
         {/* Emoji + month dot */}
         <div className="flex flex-col items-center gap-1 shrink-0 w-10">
           <span className="text-3xl leading-none">{festival.emoji}</span>
-          <span
-            className="text-[0.55rem] font-bold tracking-wide uppercase px-1.5 py-0.5 rounded-full text-white"
-            style={{ backgroundColor: meta.color }}
-          >
+          <span className="text-xs font-semibold border-b-2" style={{ borderColor: meta.color }}>
             {MONTHS[festival.month - 1]}
           </span>
         </div>
@@ -107,22 +83,17 @@ function FestivalCard({ festival, isHighlighted }) {
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2 flex-wrap">
             <h2 className="font-serif text-lg font-normal leading-snug">{festival.name}</h2>
-            <span className={cn('text-[0.65rem] font-semibold px-2 py-0.5 rounded-full border', meta.bg, meta.text)}>
+            <span className={cn('text-xs font-semibold px-2 py-0.5 rounded-full border', meta.bg, meta.text)}>
               {meta.label}
             </span>
           </div>
-          <div className="font-thai-display text-base text-primary mt-0.5">{festival.thaiName}</div>
+          <div className="font-thai-display text-base text-primary-ink mt-0.5">{festival.thaiName}</div>
           <div className="text-xs text-muted-foreground mt-0.5">{festival.dates}</div>
         </div>
 
         {/* Chevron */}
-        <svg
-          className={cn('shrink-0 text-muted-foreground transition-transform', open && 'rotate-180')}
-          width="16" height="16" viewBox="0 0 16 16" fill="none"
-        >
-          <path d="M4 6l4 4 4-4" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"/>
-        </svg>
-      </div>
+        <ChevronDown className={cn('size-5 shrink-0 text-muted-foreground transition-transform', open && 'rotate-180')} aria-hidden />
+      </button>
 
       {/* Expandable body */}
       {open && (
@@ -135,7 +106,7 @@ function FestivalCard({ festival, isHighlighted }) {
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             {/* Traditions */}
             <div>
-              <h3 className="text-[0.68rem] font-bold tracking-widest uppercase text-muted-foreground mb-2">
+              <h3 className="text-xs font-bold text-muted-foreground mb-2">
                 Traditions
               </h3>
               <ul className="flex flex-col gap-1.5">
@@ -150,7 +121,7 @@ function FestivalCard({ festival, isHighlighted }) {
 
             {/* Vocabulary */}
             <div>
-              <h3 className="text-[0.68rem] font-bold tracking-widest uppercase text-muted-foreground mb-2">
+              <h3 className="text-xs font-bold text-muted-foreground mb-2">
                 Key Vocabulary
               </h3>
               <div>
@@ -166,18 +137,18 @@ function FestivalCard({ festival, isHighlighted }) {
 
 // ── Page ──────────────────────────────────────────────────────────
 export default function FestivalsPage() {
-  const [highlighted, setHighlighted] = useState(null);
+  const linked = useOpenItem('festival');
+  const [picked, setHighlighted] = useState(null);
+  const highlighted = picked ?? linked;
   const [typeFilter, setTypeFilter] = useState(null);
 
-  const handleSelect = (idOrType, isType = false) => {
-    if (isType) {
-      setTypeFilter(idOrType);
-      return;
-    }
-    setHighlighted(idOrType);
-    // scroll to card
+  const handleSelect = (id) => {
+    setTypeFilter(null);
+    setHighlighted(id);
     setTimeout(() => {
-      document.getElementById(`festival-${idOrType}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      const el = document.getElementById(`festival-${id}`);
+      el?.scrollIntoView({ block: 'start' });
+      el?.querySelector('button')?.focus({ preventScroll: true });
     }, 50);
   };
 
@@ -188,28 +159,24 @@ export default function FestivalsPage() {
   return (
     <div className="max-w-[1200px] mx-auto px-5 py-8">
       <h1 className="text-3xl font-serif font-normal mb-1">
-        Festivals <em className="text-primary not-italic font-medium">&amp; Calendar</em>
+        Festivals <em className="text-primary-ink not-italic font-medium">&amp; Calendar</em>
       </h1>
-      <p className="text-xs font-bold tracking-widest uppercase text-muted-foreground mb-1">เทศกาลและวันสำคัญ</p>
+      <p className="text-xs font-bold text-muted-foreground mb-1">เทศกาลและวันสำคัญ</p>
       <Separator className="mb-5" />
       <p className="text-sm text-muted-foreground leading-relaxed mb-8 max-w-[72ch]">
         {FESTIVALS_INTRO}
       </p>
 
-      <YearTimeline activeFilter={typeFilter} onSelect={handleSelect} />
+      <YearTimeline onSelect={handleSelect} />
 
       {/* Filter pills */}
       <div className="flex flex-wrap gap-2 mb-6">
         <button
           onClick={() => setTypeFilter(null)}
-          className={cn(
-            'px-3.5 py-1.5 rounded-full text-sm font-medium border transition-colors',
-            !typeFilter
-              ? 'bg-primary/10 border-primary/40 text-foreground'
-              : 'border-border text-muted-foreground hover:text-foreground hover:bg-muted/50'
-          )}
+          aria-pressed={!typeFilter}
+          className="chip"
         >
-          All <span className="text-[0.65rem] font-mono ml-1 bg-muted px-1.5 rounded-full">{FESTIVALS.length}</span>
+          {!typeFilter && <Check className="size-3.5" aria-hidden />}All ({FESTIVALS.length})
         </button>
         {Object.entries(TYPE_META).map(([key, meta]) => {
           const count = FESTIVALS.filter(f => f.type === key).length;
@@ -218,18 +185,12 @@ export default function FestivalsPage() {
             <button
               key={key}
               onClick={() => setTypeFilter(active ? null : key)}
-              className={cn(
-                'flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-sm font-medium border transition-colors',
-                active
-                  ? 'bg-primary/10 border-primary/40 text-foreground'
-                  : 'border-border text-muted-foreground hover:text-foreground hover:bg-muted/50'
-              )}
+              aria-pressed={active}
+              className="chip"
             >
-              <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: meta.color }} />
+              {active ? <Check className="size-3.5" aria-hidden /> : <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: meta.color }} />}
               {meta.label}
-              <span className={cn('text-[0.65rem] font-mono rounded-full px-1.5 leading-5 min-w-[1.25rem] text-center', active ? 'bg-primary/20 text-primary' : 'bg-muted text-muted-foreground')}>
-                {count}
-              </span>
+              ({count})
             </button>
           );
         })}

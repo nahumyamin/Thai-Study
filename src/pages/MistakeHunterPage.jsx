@@ -1,20 +1,19 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
+import { useQuestionFocus } from '@/lib/useQuestionFocus.js';
 import { MISTAKE_SENTENCES } from '../data/mistakeHunter.js';
 import ExitButton from '@/components/ExitButton';
 import { Button } from '@/components/ui/button';
 import { useScrollTopOnChange } from '@/lib/useScrollTopOnChange.js';
-import { cn } from '@/lib/utils';
+import AnswerFeedback from '@/components/AnswerFeedback.jsx';
+import ChoiceButton from '@/components/ChoiceButton.jsx';
+import ResumeCard from '@/components/ResumeCard.jsx';
+import LookUp from '@/components/LookUp.jsx';
+import { shuffle } from '@/lib/random.js';
+import { addMistake } from '@/lib/mistakes.js';
+import { useRound } from '@/lib/useRound.js';
+import { logStudy } from '@/lib/activity.js';
 
 const ROUND_SIZE = 20;
-
-function shuffle(arr) {
-  const a = [...arr];
-  for (let i = a.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [a[i], a[j]] = [a[j], a[i]];
-  }
-  return a;
-}
 
 function buildRound() {
   const pool = shuffle([...MISTAKE_SENTENCES]);
@@ -46,12 +45,12 @@ function RoundSummary({ questions, results, onPlayAgain }) {
   return (
     <div className="max-w-xl mx-auto px-4 py-8">
       <h2 className="text-3xl font-serif font-normal mb-1">Round complete!</h2>
-      <div className="text-2xl font-bold text-primary mb-6">
+      <div className="text-2xl font-bold text-primary-ink mb-6">
         {correct}/{total} <span className="text-base font-normal text-muted-foreground">({pct}%)</span>
       </div>
 
-      <div className="border border-border rounded-xl bg-card p-4 mb-6">
-        <div className="text-xs font-semibold uppercase tracking-widest text-muted-foreground mb-3">
+      <div className="border border-border rounded-lg bg-card p-4 mb-6">
+        <div className="text-xs font-semibold text-muted-foreground mb-3">
           By category
         </div>
         <div className="flex flex-col gap-2">
@@ -76,11 +75,11 @@ function RoundSummary({ questions, results, onPlayAgain }) {
 }
 
 // ── Instructions screen ──────────────────────────────────────────
-function IntroScreen({ onStart, showPage }) {
+function IntroScreen({ onStart, showPage, resume }) {
   return (
     <div className="max-w-xl mx-auto px-4 py-8">
       <h1 className="text-3xl font-serif font-normal mb-1">
-        Mistake <em className="text-primary not-italic font-medium">Hunter</em>
+        Mistake <em className="text-primary-ink not-italic font-medium">Hunter</em>
       </h1>
       <div className="h-px bg-border my-4" />
       <p className="text-sm text-muted-foreground leading-relaxed mb-2">
@@ -88,11 +87,12 @@ function IntroScreen({ onStart, showPage }) {
         bad adjective order, and so on. Tap the word you think is wrong, then read why. Each round
         has up to {ROUND_SIZE} sentences across several error types.
       </p>
+      {resume}
       {showPage && (
         <p className="text-xs text-muted-foreground mb-6">
           Want a refresher first?{' '}
           <button
-            className="underline underline-offset-2 hover:text-foreground transition-colors"
+            className="underline underline-offset-4 py-1 hover:text-foreground transition-colors"
             onClick={() => showPage('grammar')}
           >
             Browse the Grammar guide
@@ -113,7 +113,23 @@ export default function MistakeHunterPage({ showPage }) {
   const [tapped, setTapped]       = useState(null); // index tapped, or null
   const [results, setResults]     = useState([]);
   const [phase, setPhase]         = useState('intro'); // 'intro' | 'playing' | 'done'
+  const nextRef = useRef(null);
   useScrollTopOnChange(phase);
+
+  const restore = (r) => {
+    setQuestions(r.questions);
+    setCurrent(r.idx);
+    setScore(r.score);
+    setTapped(r.tapped);
+    setResults(r.results);
+    setPhase('playing');
+  };
+  const round = useRound(
+    'mistake-hunter',
+    phase === 'playing' ? { questions, idx: current, score, tapped, results } : null,
+    restore,
+  );
+  useQuestionFocus(nextRef, tapped !== null, phase === 'playing' ? current : null);
 
   const handleStart = () => {
     setQuestions(buildRound());
@@ -124,7 +140,7 @@ export default function MistakeHunterPage({ showPage }) {
     setPhase('playing');
   };
 
-  const handleExit = () => setPhase('intro');
+  const handleExit = () => { round.refresh(); setPhase('intro'); };
 
   const q = questions[current];
   const revealed = tapped !== null;
@@ -133,12 +149,27 @@ export default function MistakeHunterPage({ showPage }) {
     if (revealed) return;
     const firstCorrect = idx === q.errorIndex;
     if (firstCorrect) setScore(s => s + 1);
+    else {
+      addMistake({
+        id: `hunter:${q.words.join('')}`,
+        pattern: CATEGORY_LABELS[q.category] || q.category,
+        kind: 'choice',
+        prompt: `Which word is wrong? ${q.words.join(' ')}`,
+        answer: q.words[q.errorIndex],
+        yours: q.words[idx],
+        why: `Should be “${q.correction}”. ${q.explanation}`,
+        choices: [...new Set(q.words)],
+        page: 'mistake-hunter',
+      });
+    }
     setTapped(idx);
   };
 
   const handleNext = () => {
     const newResults = [...results, { firstCorrect: tapped === q.errorIndex }];
     if (current + 1 >= questions.length) {
+      round.discard();
+      logStudy(questions.length);
       setResults(newResults);
       setPhase('done');
     } else {
@@ -148,21 +179,15 @@ export default function MistakeHunterPage({ showPage }) {
     }
   };
 
-  const handlePlayAgain = () => {
-    setQuestions(buildRound());
-    setCurrent(0);
-    setScore(0);
-    setTapped(null);
-    setResults([]);
-    setPhase('playing');
-  };
-
   if (phase === 'intro') {
-    return <IntroScreen onStart={handleStart} showPage={showPage} />;
+    return (
+      <IntroScreen onStart={handleStart} showPage={showPage}
+        resume={<ResumeCard round={round.saved} unit="sentence" onResume={round.resume} onDiscard={round.discard} />} />
+    );
   }
 
   if (phase === 'done') {
-    return <RoundSummary questions={questions} results={results} onPlayAgain={handlePlayAgain} />;
+    return <RoundSummary questions={questions} results={results} onPlayAgain={handleStart} />;
   }
 
   const progress = (current / questions.length) * 100;
@@ -173,14 +198,14 @@ export default function MistakeHunterPage({ showPage }) {
       {/* Header */}
       <div className="flex items-center justify-between mb-1">
         <h1 className="text-2xl font-serif font-normal">
-          Mistake <em className="text-primary not-italic font-medium">Hunter</em>
+          Mistake <em className="text-primary-ink not-italic font-medium">Hunter</em>
         </h1>
         <span className="text-sm font-semibold text-foreground">
-          <span className="text-amber-500">★</span> {score}
+          <span className="text-primary-ink">★</span> {score}
         </span>
       </div>
       <div className="mb-2">
-        <ExitButton onClick={handleExit} />
+        <ExitButton onClick={handleExit} label="Save and exit" />
       </div>
 
       {/* Progress bar */}
@@ -197,9 +222,9 @@ export default function MistakeHunterPage({ showPage }) {
       </div>
 
       {/* Instruction card */}
-      <div className="border border-border rounded-xl bg-card p-5 mb-5">
+      <div role="group" aria-label="Question" data-question tabIndex={-1} className="border border-border rounded-lg bg-card p-5 mb-5">
         <div className="flex items-center gap-2 mb-4">
-          <span className="text-xs font-semibold uppercase tracking-widest text-muted-foreground flex-1">
+          <span className="text-xs font-semibold text-muted-foreground flex-1">
             Tap the mistake
           </span>
           <span className="text-xs px-2 py-0.5 rounded-full bg-muted text-muted-foreground">
@@ -207,77 +232,43 @@ export default function MistakeHunterPage({ showPage }) {
           </span>
         </div>
 
-        {/* Word chips */}
+        {/* Words: the error keeps its place, marked with text as well as colour */}
         <div className="flex flex-wrap gap-2">
-          {q.words.map((word, idx) => {
-            let chipStyle = 'border-border bg-card hover:border-primary/40 cursor-pointer active:scale-95';
-
-            if (revealed) {
-              if (idx === q.errorIndex) {
-                chipStyle = 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 cursor-default';
-              } else if (idx === tapped && tapped !== q.errorIndex) {
-                chipStyle = 'border-rose-500/40 bg-rose-500/10 text-rose-600 dark:text-rose-400 cursor-default';
-              } else {
-                chipStyle = 'border-border bg-muted/30 text-muted-foreground cursor-default';
-              }
-            }
-
-            return (
-              <button
-                key={idx}
-                onClick={() => handleTap(idx)}
-                disabled={revealed}
-                className={cn(
-                  'px-3 py-2 rounded-lg border text-lg font-medium transition-all duration-150 select-none',
-                  chipStyle,
-                )}
-              >
-                {word}
-                {revealed && idx === q.errorIndex && (
-                  <span className="ml-1 text-xs font-bold text-emerald-600 dark:text-emerald-400">✓</span>
-                )}
-                {revealed && idx === tapped && tapped !== q.errorIndex && (
-                  <span className="ml-1 text-xs font-bold text-rose-500">✗</span>
-                )}
-              </button>
-            );
-          })}
+          {q.words.map((word, i) => (
+            <ChoiceButton
+              key={i}
+              lang="th"
+              className="w-auto text-xl font-medium"
+              state={!revealed ? 'idle' : i === q.errorIndex ? 'correct' : i === tapped ? 'wrong' : 'other'}
+              picked={i === tapped}
+              onClick={() => handleTap(i)}
+            >
+              {word}
+            </ChoiceButton>
+          ))}
         </div>
       </div>
 
-      {/* Feedback */}
       {revealed && (
-        <div className={cn(
-          'rounded-xl border p-4 mb-5 border-l-4',
-          tapped === q.errorIndex
-            ? 'border-emerald-500/40 bg-emerald-500/10 border-l-emerald-500'
-            : 'border-rose-500/40 bg-rose-500/10 border-l-rose-500',
-        )}>
-          {tapped === q.errorIndex ? (
-            <p className="font-semibold text-emerald-700 dark:text-emerald-400 mb-2">✓ You found it!</p>
-          ) : (
-            <p className="font-semibold text-rose-600 dark:text-rose-400 mb-2">
-              ✗ The error was "<span className="text-foreground">{q.words[q.errorIndex]}</span>"
-              → should be "<span className="text-foreground">{q.correction}</span>"
+        <>
+          <AnswerFeedback
+            kind={tapped === q.errorIndex ? 'correct' : 'wrong'}
+            title={tapped === q.errorIndex ? 'Correct, you found it' : 'Incorrect, the mistake was elsewhere'}
+          >
+            <p>
+              Change <span lang="th" className="font-semibold line-through">{q.words[q.errorIndex]}</span> to{' '}
+              <span lang="th" className="font-semibold">{q.correction}</span>.
             </p>
-          )}
-          <p className="text-sm text-amber-900 dark:text-amber-200 leading-relaxed">
-            {q.explanation}
-          </p>
-          {tapped === q.errorIndex && (
-            <p className="mt-2 text-sm text-foreground">
-              Correction: <span className="font-medium">{q.words[q.errorIndex]}</span>{' '}
-              → <span className="font-medium text-emerald-700 dark:text-emerald-400">{q.correction}</span>
-            </p>
-          )}
-        </div>
-      )}
-
-      {/* Next button */}
-      {revealed && (
-        <Button className="w-full" onClick={handleNext}>
-          {current + 1 >= questions.length ? 'See results →' : 'Next →'}
-        </Button>
+            <p>{q.explanation}</p>
+          </AnswerFeedback>
+          <Button ref={nextRef} size="lg" className="w-full mb-3" onClick={handleNext}>
+            {current + 1 >= questions.length ? 'See results' : 'Next sentence'}
+          </Button>
+          <LookUp from="mistake-hunter" fromLabel={`Mistake Hunter, sentence ${current + 1}`} showPage={showPage}
+            links={q.category === 'classifier'
+              ? [{ page: 'classifiers', label: 'Classifier reference' }]
+              : [{ page: 'grammar', label: 'Grammar guide' }]} />
+        </>
       )}
     </div>
   );

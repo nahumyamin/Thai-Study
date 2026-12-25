@@ -1,10 +1,10 @@
 // ── Thai Food data ────────────────────────────────────────────────
 
 export const REGIONS = {
-  central: { label: 'Central',   color: '#f59e0b', bg: 'bg-amber-500/10',   text: 'text-amber-600 dark:text-amber-400'   },
-  north:   { label: 'North',     color: '#10b981', bg: 'bg-emerald-500/10', text: 'text-emerald-600 dark:text-emerald-400' },
-  isan:    { label: 'Northeast', color: '#ef4444', bg: 'bg-red-500/10',     text: 'text-red-600 dark:text-red-400'        },
-  south:   { label: 'South',     color: '#3b82f6', bg: 'bg-blue-500/10',    text: 'text-blue-600 dark:text-blue-400'      },
+  central: { label: 'Central',   color: '#f59e0b', bg: 'bg-amber-500/10',   text: 'text-amber-900 dark:text-amber-200'   },
+  north:   { label: 'North',     color: '#10b981', bg: 'bg-emerald-500/10', text: 'text-emerald-900 dark:text-emerald-200' },
+  isan:    { label: 'Northeast', color: '#ef4444', bg: 'bg-red-500/10',     text: 'text-red-900 dark:text-red-200'        },
+  south:   { label: 'South',     color: '#3b82f6', bg: 'bg-blue-500/10',    text: 'text-blue-900 dark:text-blue-200'      },
 };
 
 export const FOOD = [

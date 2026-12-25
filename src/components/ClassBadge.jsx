@@ -9,6 +9,9 @@ import { cn } from '@/lib/utils';
  */
 // Light: dark neutral text on tinted bg → 12-13:1 contrast, no same-hue washout
 // Dark:  light tinted text on dark tinted bg → 11-14:1 contrast
+// Position in the vertical scale doubles as the non-colour cue for the class.
+const MARK = { high: '▲', mid: '●', low: '▼' };
+
 const STYLES = {
   mid:  'bg-blue-100  text-slate-800 border-blue-300  dark:bg-blue-900/40  dark:text-blue-200  dark:border-blue-800',
   high: 'bg-red-100   text-slate-800 border-red-300   dark:bg-red-900/40   dark:text-red-200   dark:border-red-800',
@@ -29,11 +32,11 @@ export default function ClassBadge({ cls, variant = 'badge', label, className })
   if (variant === 'block') {
     return (
       <span className={cn(
-        'inline-block text-xs font-semibold tracking-widest uppercase px-2 py-1 rounded-sm border',
+        'inline-block text-xs font-semibold   px-2 py-1 rounded-sm border',
         base,
         className
       )}>
-        {text}
+        <span aria-hidden className="mr-1 text-[0.8em]">{MARK[cls]}</span>{text}
       </span>
     );
   }
@@ -41,11 +44,11 @@ export default function ClassBadge({ cls, variant = 'badge', label, className })
   if (variant === 'pill') {
     return (
       <span className={cn(
-        'inline-block text-[0.7rem] font-bold tracking-widest uppercase px-2 py-0.5 rounded border',
+        'inline-block text-sm font-semibold capitalize px-2 py-0.5 rounded border',
         base,
         className
       )}>
-        {text}
+        <span aria-hidden className="mr-1 text-[0.8em]">{MARK[cls]}</span>{text}
       </span>
     );
   }
@@ -53,11 +56,11 @@ export default function ClassBadge({ cls, variant = 'badge', label, className })
   // default: badge
   return (
     <span className={cn(
-      'inline-block text-[0.6rem] font-bold uppercase tracking-widest px-1.5 py-px rounded border shrink-0',
+      'inline-block text-xs font-semibold capitalize px-1.5 py-px rounded border shrink-0',
       base,
       className
     )}>
-      {text}
+      <span aria-hidden className="mr-1 text-[0.8em]">{MARK[cls]}</span>{text}
     </span>
   );
 }

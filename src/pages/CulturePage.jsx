@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { Check, ExternalLink } from 'lucide-react';
+import { useSearchParams } from 'react-router-dom';
 import { ANTHEMS } from '../data/culture.js';
 import { Separator } from '@/components/ui/separator';
 import { useRomaji } from '../context/RomajiContext.jsx';
@@ -7,7 +8,7 @@ import { cn } from '@/lib/utils';
 function FactRow({ label, value }) {
   return (
     <div className="flex gap-3 text-sm py-2 border-b border-border last:border-b-0">
-      <span className="text-[0.72rem] font-semibold tracking-widest uppercase text-muted-foreground w-16 shrink-0 pt-px">
+      <span className="text-xs font-semibold text-muted-foreground w-16 shrink-0 pt-px">
         {label}
       </span>
       <span className="text-foreground leading-snug">{value}</span>
@@ -31,14 +32,19 @@ function AnthemPanel({ anthem }) {
             <FactRow key={f.label} label={f.label} value={f.value} />
           ))}
         </div>
-        <div className="flex-1 rounded-lg overflow-hidden border border-border aspect-video">
+        <div className="flex-1">
           <iframe
-            src={`https://www.youtube.com/embed/${anthem.youtubeId}`}
+            src={`https://www.youtube-nocookie.com/embed/${anthem.youtubeId}`}
             title={anthem.title}
             allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
             allowFullScreen
-            className="w-full h-full"
+            loading="lazy"
+            className="w-full aspect-video rounded-lg border border-border bg-muted"
           />
+          {/* An embed can't report that it was blocked, so the link is always there */}
+          <a href={`https://www.youtube.com/watch?v=${anthem.youtubeId}`} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-2 py-2 text-sm underline underline-offset-4">
+            Video not loading? Watch it on YouTube <ExternalLink className="size-4" aria-hidden />
+          </a>
         </div>
       </div>
 
@@ -60,7 +66,7 @@ function AnthemPanel({ anthem }) {
                   {line.thai}
                 </div>
                 {showRomaji && (
-                  <div className="text-[0.72rem] italic text-muted-foreground mt-0.5">
+                  <div className="text-xs italic text-muted-foreground mt-0.5">
                     {line.rom}
                   </div>
                 )}
@@ -87,13 +93,15 @@ function AnthemPanel({ anthem }) {
 }
 
 export default function CulturePage() {
-  const [activeTab, setActiveTab] = useState(ANTHEMS[0].id);
-  const anthem = ANTHEMS.find(a => a.id === activeTab);
+  const [params, setParams] = useSearchParams();
+  const anthem = ANTHEMS.find(a => a.id === params.get('item')) ?? ANTHEMS[0];
+  const activeTab = anthem.id;
+  const setActiveTab = (item) => setParams({ item }, { replace: true });
 
   return (
     <div className="max-w-[1200px] mx-auto px-5 py-8">
       <h1 className="text-3xl font-serif font-normal mb-1">
-        Thai <em className="text-primary not-italic font-medium">Culture</em>
+        Thai <em className="text-primary-ink not-italic font-medium">Anthems</em>
       </h1>
       <Separator className="mb-6" />
 
@@ -105,20 +113,11 @@ export default function CulturePage() {
             <button
               key={a.id}
               onClick={() => setActiveTab(a.id)}
-              className={cn(
-                'flex flex-col items-start px-4 py-2.5 rounded-lg text-sm font-medium transition-colors border',
-                active
-                  ? 'bg-primary/10 border-primary/40 text-foreground'
-                  : 'bg-transparent border-border text-muted-foreground hover:text-foreground hover:bg-muted/50'
-              )}
+              aria-pressed={active}
+              className="chip"
             >
-              <span>{a.title}</span>
-              <span className={cn(
-                'text-[0.68rem] font-normal mt-0.5',
-                active ? 'text-primary' : 'text-muted-foreground/70'
-              )}>
-                {a.thaiTitle}
-              </span>
+              {active && <Check className="size-4" aria-hidden />}
+              <span>{a.title}<span lang="th" className="block text-sm font-normal">{a.thaiTitle}</span></span>
             </button>
           );
         })}

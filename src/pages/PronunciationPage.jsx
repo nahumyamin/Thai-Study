@@ -27,7 +27,7 @@ export default function PronunciationPage({ showPage }) {
   return (
     <div className="max-w-[1200px] mx-auto px-5 py-8">
       <h1 className="text-3xl font-serif font-normal mb-1">
-        Thai <em className="text-primary not-italic font-medium">Pronunciation</em>
+        Thai <em className="text-primary-ink not-italic font-medium">Pronunciation</em>
       </h1>
       <Separator className="mb-4" />
 
@@ -36,11 +36,12 @@ export default function PronunciationPage({ showPage }) {
         {TABS.map(t => (
           <button
             key={t.id}
+            aria-pressed={tab === t.id}
             onClick={() => setTab(t.id)}
             className={cn(
-              'px-3 sm:px-4 py-2 text-sm font-medium border-b-2 -mb-px transition-colors whitespace-nowrap shrink-0',
+              'px-3 sm:px-4 py-2 text-sm font-medium border-b-2 -mb-px -outline-offset-4 transition-colors whitespace-nowrap shrink-0',
               tab === t.id
-                ? 'border-primary text-foreground'
+                ? 'border-primary-ink text-foreground'
                 : 'border-transparent text-muted-foreground hover:text-foreground'
             )}
           >
@@ -68,60 +69,60 @@ export default function PronunciationPage({ showPage }) {
         {/* Four slots */}
         <div className="flex flex-wrap items-center justify-center gap-2 mb-8">
           {[
-            { slot: 'Initial', th: 'ก',  sub: 'consonant',          note: 'required', border: 'border-primary/40',     bg: 'bg-primary/5',          label: 'text-primary',      char: 'text-foreground' },
-            { slot: 'Vowel',   th: 'า',  sub: 'above/below/around', note: 'required', border: 'border-blue-400/40',    bg: 'bg-blue-50 dark:bg-blue-900/20',    label: 'text-blue-500',     char: 'text-blue-600 dark:text-blue-300' },
-            { slot: 'Tone mark', th: '้', sub: 'written above',     note: 'optional', border: 'border-amber-400/40',   bg: 'bg-amber-50 dark:bg-amber-900/20',  label: 'text-amber-600',    char: 'text-amber-600 dark:text-amber-300' },
-            { slot: 'Final',   th: 'น',  sub: 'sonorant or stop',   note: 'optional', border: 'border-green-400/40',   bg: 'bg-green-50 dark:bg-green-900/20',  label: 'text-green-600',    char: 'text-green-700 dark:text-green-300' },
+            { slot: 'Initial', th: 'ก',  sub: 'consonant',          note: 'required', border: 'border-primary/40',     bg: 'bg-primary/5',          label: 'text-primary-ink',      char: 'text-foreground' },
+            { slot: 'Vowel',   th: 'า',  sub: 'above/below/around', note: 'required', border: 'border-blue-400/40',    bg: 'bg-blue-50 dark:bg-blue-900/20',    label: 'text-blue-700 dark:text-blue-300',     char: 'text-blue-700 dark:text-blue-300' },
+            { slot: 'Tone mark', th: '้', sub: 'written above',     note: 'optional', border: 'border-amber-400/40',   bg: 'bg-amber-50 dark:bg-amber-900/20',  label: 'text-primary-ink',    char: 'text-primary-ink' },
+            { slot: 'Final',   th: 'น',  sub: 'sonorant or stop',   note: 'optional', border: 'border-green-400/40',   bg: 'bg-green-50 dark:bg-green-900/20',  label: 'text-green-700 dark:text-green-300',    char: 'text-green-700 dark:text-green-300' },
           ].map(({ slot, th, sub, note, border, bg, label, char }, i, arr) => (
             <div key={slot} className="flex items-center gap-2">
-              <div className={cn('rounded-xl border-2 px-4 py-3 min-w-[88px] text-center', border, bg)}>
-                <div className={cn('text-[0.6rem] font-bold tracking-[0.15em] uppercase mb-1', label)}>{slot}</div>
+              <div className={cn('rounded-lg border-2 px-4 py-3 min-w-[88px] text-center', border, bg)}>
+                <div className={cn('text-xs font-bold   mb-1', label)}>{slot}</div>
                 <div className={cn('text-3xl font-thai-display leading-none mb-1.5', char)}>{th}</div>
-                <div className="text-[0.65rem] text-muted-foreground leading-tight">{sub}</div>
-                <div className={cn('text-[0.6rem] font-semibold mt-1.5', note === 'required' ? 'text-foreground' : 'text-muted-foreground/50')}>
+                <div className="text-xs text-muted-foreground leading-tight">{sub}</div>
+                <div className={cn('text-xs font-semibold mt-1.5', note === 'required' ? 'text-foreground' : 'text-muted-foreground')}>
                   {note}
                 </div>
               </div>
               {i < arr.length - 1 && (
-                <span className="text-muted-foreground/30 text-lg select-none">+</span>
+                <span className="text-muted-foreground text-lg select-none">+</span>
               )}
             </div>
           ))}
         </div>
 
         {/* Worked examples */}
-        <div className="text-xs font-semibold tracking-widest uppercase text-muted-foreground mb-3">Worked examples</div>
+        <div className="text-xs font-semibold text-muted-foreground mb-3">Worked examples</div>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-8">
           {[
             {
               word: 'มา',   rom: 'maa',   en: 'to come',
               parts: [
-                { label: 'Initial', th: 'ม', rom: 'm',  color: 'text-primary' },
-                { label: 'Vowel',   th: 'า', rom: 'aa', color: 'text-blue-500' },
+                { label: 'Initial', th: 'ม', rom: 'm',  color: 'text-primary-ink' },
+                { label: 'Vowel',   th: 'า', rom: 'aa', color: 'text-blue-700 dark:text-blue-300' },
               ],
               note: 'Open syllable — no final consonant',
             },
             {
               word: 'คน',   rom: 'khon',  en: 'person',
               parts: [
-                { label: 'Initial', th: 'ค', rom: 'kh', color: 'text-primary' },
-                { label: 'Vowel',   th: 'โ–ะ', rom: 'o',  color: 'text-blue-500' },
-                { label: 'Final',   th: 'น', rom: 'n',  color: 'text-green-600' },
+                { label: 'Initial', th: 'ค', rom: 'kh', color: 'text-primary-ink' },
+                { label: 'Vowel',   th: 'โ–ะ', rom: 'o',  color: 'text-blue-700 dark:text-blue-300' },
+                { label: 'Final',   th: 'น', rom: 'n',  color: 'text-green-700 dark:text-green-300' },
               ],
               note: 'Closed syllable — ends with sonorant',
             },
             {
               word: 'น้ำ',  rom: 'náam',  en: 'water',
               parts: [
-                { label: 'Initial',    th: 'น', rom: 'n',       color: 'text-primary' },
-                { label: 'Vowel',      th: 'า', rom: 'aa',      color: 'text-blue-500' },
-                { label: 'Tone mark',  th: '้', rom: 'falling', color: 'text-amber-600' },
-                { label: 'Final',      th: 'ม', rom: 'm',       color: 'text-green-600' },
+                { label: 'Initial',    th: 'น', rom: 'n',       color: 'text-primary-ink' },
+                { label: 'Vowel',      th: 'า', rom: 'aa',      color: 'text-blue-700 dark:text-blue-300' },
+                { label: 'Tone mark',  th: '้', rom: 'falling', color: 'text-primary-ink' },
+                { label: 'Final',      th: 'ม', rom: 'm',       color: 'text-green-700 dark:text-green-300' },
               ],
               note: 'All four slots present',
             },
           ].map(({ word, rom, en, parts, note }) => (
-            <div key={word} className="rounded-xl border border-border bg-card p-4">
+            <div key={word} className="rounded-lg border border-border bg-card p-4">
               <div className="flex items-baseline gap-2 mb-3">
                 <span className="text-3xl font-thai-display text-foreground">{word}</span>
                 <span className="text-sm italic text-muted-foreground">{rom}</span>
@@ -131,20 +132,20 @@ export default function PronunciationPage({ showPage }) {
                 {parts.map(p => (
                   <div key={p.label} className="flex flex-col items-center rounded-lg bg-muted/40 px-2.5 py-1.5 min-w-[42px]">
                     <span className={cn('text-xl font-thai-display leading-none', p.color)}>{p.th}</span>
-                    <span className="text-[0.6rem] text-muted-foreground mt-0.5">{p.rom}</span>
-                    <span className={cn('text-[0.55rem] font-bold tracking-wide uppercase mt-0.5', p.color)}>{p.label}</span>
+                    <span className="text-xs text-muted-foreground mt-0.5">{p.rom}</span>
+                    <span className={cn('text-xs font-bold tracking-wide  mt-0.5', p.color)}>{p.label}</span>
                   </div>
                 ))}
               </div>
-              <p className="text-[0.7rem] italic text-muted-foreground">{note}</p>
+              <p className="text-xs italic text-muted-foreground">{note}</p>
             </div>
           ))}
         </div>
 
         {/* Live vs dead */}
-        <div className="text-xs font-semibold tracking-widest uppercase text-muted-foreground mb-3">Live vs dead syllables</div>
+        <div className="text-xs font-semibold text-muted-foreground mb-3">Live vs dead syllables</div>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-8">
-          <div className="rounded-xl border border-border bg-card p-4">
+          <div className="rounded-lg border border-border bg-card p-4">
             <div className="flex items-center gap-2 mb-2">
               <span className="w-2.5 h-2.5 rounded-full bg-green-500 shrink-0" />
               <span className="font-semibold text-sm">Live syllable</span>
@@ -158,7 +159,7 @@ export default function PronunciationPage({ showPage }) {
               ))}
             </div>
           </div>
-          <div className="rounded-xl border border-border bg-card p-4">
+          <div className="rounded-lg border border-border bg-card p-4">
             <div className="flex items-center gap-2 mb-2">
               <span className="w-2.5 h-2.5 rounded-full bg-red-400 shrink-0" />
               <span className="font-semibold text-sm">Dead syllable</span>
@@ -175,7 +176,7 @@ export default function PronunciationPage({ showPage }) {
         </div>
 
         {/* Vowel positions */}
-        <div className="text-xs font-semibold tracking-widest uppercase text-muted-foreground mb-3">Where vowels sit around the consonant</div>
+        <div className="text-xs font-semibold text-muted-foreground mb-3">Where vowels sit around the consonant</div>
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           {[
             { pos: 'After',      ex: 'กา',   note: '–า, –ี, –ู …',    desc: 'Most common position' },
@@ -183,11 +184,11 @@ export default function PronunciationPage({ showPage }) {
             { pos: 'Above',      ex: 'กิ',   note: '–ิ, –ั, –็ …',   desc: 'Short vowel markers on top' },
             { pos: 'Surrounding',ex: 'เกาะ', note: 'เ–าะ, เ–ีย …',   desc: 'Split across multiple positions' },
           ].map(({ pos, ex, note, desc }) => (
-            <div key={pos} className="rounded-xl border border-border bg-card p-3 text-center">
-              <div className="text-[0.6rem] font-bold tracking-[0.15em] uppercase text-muted-foreground mb-2">{pos}</div>
-              <div className="text-2xl font-thai-display text-primary mb-1">{ex}</div>
+            <div key={pos} className="rounded-lg border border-border bg-card p-3 text-center">
+              <div className="text-xs font-bold text-muted-foreground mb-2">{pos}</div>
+              <div className="text-2xl font-thai-display text-primary-ink mb-1">{ex}</div>
               <div className="text-xs font-mono text-muted-foreground mb-1">{note}</div>
-              <div className="text-[0.65rem] text-muted-foreground/70 leading-snug">{desc}</div>
+              <div className="text-xs text-muted-foreground leading-snug">{desc}</div>
             </div>
           ))}
         </div>
@@ -204,13 +205,13 @@ export default function PronunciationPage({ showPage }) {
             <Card key={tone.name} className="rounded-none shadow-none">
               <CardContent className="flex flex-col items-center text-center gap-1 p-2">
                 <div className="font-serif text-base font-normal">{tone.name}</div>
-                <div className="text-2xl text-primary min-h-[2rem] leading-snug">{tone.mark}</div>
-                <svg className="w-20 h-10 text-primary" viewBox="0 0 80 40" dangerouslySetInnerHTML={{ __html: tone.svgPath }} />
+                <div className="text-2xl text-primary-ink min-h-[2rem] leading-snug">{tone.mark}</div>
+                <svg className="w-20 h-10 text-primary-ink" viewBox="0 0 80 40" dangerouslySetInnerHTML={{ __html: tone.svgPath }} />
                 <div className="text-lg">
-                  {tone.example} <span className="text-[0.72rem] italic text-muted-foreground block">{tone.rom}</span>
+                  {tone.example} <span className="text-xs italic text-muted-foreground block">{tone.rom}</span>
                 </div>
                 <div className="text-xs text-muted-foreground">{tone.en}</div>
-                <div className="text-[0.72rem] text-muted-foreground leading-snug mt-0.5 hidden sm:block">{tone.desc}</div>
+                <div className="text-xs text-muted-foreground leading-snug mt-0.5 hidden sm:block">{tone.desc}</div>
               </CardContent>
             </Card>
           ))}
@@ -228,7 +229,7 @@ export default function PronunciationPage({ showPage }) {
             <thead>
               <tr>
                 {TONE_TABLE.headers.map((h, i) => (
-                  <th key={i} className="border border-border px-3 py-2 text-center text-[0.78rem] font-semibold text-muted-foreground bg-muted/30 tracking-wide">
+                  <th key={i} className="border border-border px-3 py-2 text-center text-xs font-semibold text-muted-foreground bg-muted/30 tracking-wide">
                     {h}
                   </th>
                 ))}
@@ -237,7 +238,7 @@ export default function PronunciationPage({ showPage }) {
             <tbody>
               {TONE_TABLE.rows.map(row => (
                 <tr key={row.cls}>
-                  <td className={`border border-border px-3 py-2 text-center font-semibold text-[0.8rem] tracking-wider uppercase ${
+                  <td className={`border border-border px-3 py-2 text-center font-semibold text-sm   ${
                     row.clsClass === 'mid-cls'  ? 'bg-blue-100  text-slate-800 dark:bg-blue-900/40  dark:text-blue-200'  :
                     row.clsClass === 'high-cls' ? 'bg-red-100   text-slate-800 dark:bg-red-900/40   dark:text-red-200'   :
                                                   'bg-green-100 text-slate-800 dark:bg-green-900/40 dark:text-green-200'
@@ -274,8 +275,8 @@ export default function PronunciationPage({ showPage }) {
                 <Card key={c.l + c.name} className="rounded-none shadow-none">
                   <CardContent className="flex flex-col items-center text-center gap-0.5 p-2">
                     <span className="text-2xl text-foreground leading-snug">{c.l}</span>
-                    <span className="text-xs font-semibold text-primary">{c.sound}</span>
-                    <span className="text-[0.65rem] italic text-muted-foreground">{c.name}</span>
+                    <span className="text-xs font-semibold text-primary-ink">{c.sound}</span>
+                    <span className="text-xs italic text-muted-foreground">{c.name}</span>
                     <div className="flex items-center gap-1 mt-1 pt-1 border-t border-border w-full justify-center">
                       <span className="font-thai-kanit text-sm text-muted-foreground leading-none" title="Kanit">{c.l}</span>
                       <span className="font-thai-noto-sans text-sm text-muted-foreground leading-none" title="Loopless">{c.l}</span>
@@ -297,7 +298,7 @@ export default function PronunciationPage({ showPage }) {
           Thai vowels are written as symbols placed above, below, before, or around the consonant. Most come in short/long pairs — length changes meaning. The consonant placeholder is shown as <strong>–</strong>.
         </p>
 
-        <div className="text-xs font-semibold tracking-widest uppercase text-muted-foreground mb-2">Core vowels</div>
+        <div className="text-xs font-semibold text-muted-foreground mb-2">Core vowels</div>
         <div className="overflow-x-auto mb-6">
           <table className="w-full border-collapse text-sm border border-border">
             <thead>
@@ -312,14 +313,14 @@ export default function PronunciationPage({ showPage }) {
                 <tr key={i}>
                   <td className="border border-border px-2 py-2 text-center text-base">{v.short}</td>
                   <td className="border border-border px-2 py-2 text-center text-base">{v.long}</td>
-                  <td className="border border-border px-2 py-2 text-center text-sm italic text-primary">{v.sound}</td>
+                  <td className="border border-border px-2 py-2 text-center text-sm italic text-primary-ink">{v.sound}</td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
 
-        <div className="text-xs font-semibold tracking-widest uppercase text-muted-foreground mb-2 mt-5">Compound vowels</div>
+        <div className="text-xs font-semibold text-muted-foreground mb-2 mt-5">Compound vowels</div>
         <div className="overflow-x-auto">
           <table className="w-full border-collapse text-sm border border-border">
             <thead>
@@ -333,7 +334,7 @@ export default function PronunciationPage({ showPage }) {
               {COMPOUND_VOWELS.map((v, i) => (
                 <tr key={i}>
                   <td className="border border-border px-2 py-2 text-center text-base">{v.form}</td>
-                  <td className="border border-border px-2 py-2 text-center text-sm italic text-primary">{v.sound}</td>
+                  <td className="border border-border px-2 py-2 text-center text-sm italic text-primary-ink">{v.sound}</td>
                   <td className="border border-border px-2 py-2 text-center text-sm text-muted-foreground">{v.example}</td>
                 </tr>
               ))}
@@ -349,7 +350,7 @@ export default function PronunciationPage({ showPage }) {
           {TIPS.map(tip => (
             <Card key={tip.num} className="rounded-none shadow-none">
               <CardContent className="p-4">
-                <div className="font-serif text-2xl italic text-primary leading-none mb-2">{tip.num}</div>
+                <div className="font-serif text-2xl italic text-primary-ink leading-none mb-2">{tip.num}</div>
                 <div className="font-semibold text-sm text-foreground mb-1 leading-snug">{tip.title}</div>
                 <div className="text-sm text-muted-foreground leading-relaxed">{tip.body}</div>
               </CardContent>
@@ -361,7 +362,7 @@ export default function PronunciationPage({ showPage }) {
       {/* Practice CTA */}
       <div className="pt-6 border-t border-border flex items-center justify-between gap-4 flex-wrap">
         <div>
-          <div className="text-xs font-semibold uppercase tracking-widest text-muted-foreground mb-1">Practice this</div>
+          <div className="text-xs font-semibold text-muted-foreground mb-1">Practice this</div>
           <p className="text-sm text-muted-foreground">Drill consonant classes with timed flashcards.</p>
         </div>
         <Button variant="outline" size="sm" onClick={() => showPage('rush')} className="shrink-0">

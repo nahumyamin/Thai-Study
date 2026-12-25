@@ -1,4 +1,4 @@
-export const GRAMMAR_INTRO = `Thai grammar is remarkably different from English. There are no verb conjugations, no plural endings, and no articles. Word order and a small set of particles carry most of the grammatical meaning. These fifty patterns — ten per category — cover the structures you will encounter most frequently.`;
+export const GRAMMAR_INTRO = `Thai grammar is remarkably different from English. There are no verb conjugations, no plural endings, and no articles. Word order and a small set of particles carry most of the grammatical meaning. The patterns below cover the structures you will encounter most frequently.`;
 
 export const GRAMMAR_CATEGORIES = [
   { id: 'basics',    label: 'Sentence Basics',      short: 'Basics'    },

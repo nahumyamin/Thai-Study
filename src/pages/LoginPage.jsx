@@ -38,7 +38,7 @@ export default function LoginPage() {
     <div className="min-h-[80vh] flex items-center justify-center px-4">
       <div className="text-center max-w-sm w-full">
         <div className="font-serif text-4xl mb-2 text-foreground">
-          Thai <em className="text-amber-500 not-italic">Study</em>
+          Thai <em className="text-primary-ink not-italic">Study</em>
         </div>
         <p className="text-muted-foreground text-sm mb-10">
           Sign in to track your progress, build streaks, and see your weak spots.
@@ -54,7 +54,7 @@ export default function LoginPage() {
         </button>
 
         {error && (
-          <p className="text-xs text-red-500 mt-4 bg-red-50 dark:bg-red-950/30 rounded-lg px-3 py-2">
+          <p className="text-xs text-red-700 dark:text-red-300 mt-4 bg-red-50 dark:bg-red-950/30 rounded-lg px-3 py-2">
             {error}
           </p>
         )}

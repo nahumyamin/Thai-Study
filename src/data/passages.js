@@ -1001,3 +1001,9 @@ export const PASSAGE_DIFFICULTY = {
   "สิทธิผู้พิการ — Disability Rights":"advanced",
   "เปิดท้ายขายของ — Car Boot Sales": "intermediate",
 };
+
+// Passages without an explicit entry above are treated as intermediate. Always
+// go through this helper so the level badge, the filter and the counts agree.
+export function passageLevel(passage) {
+  return PASSAGE_DIFFICULTY[passage.title] || 'intermediate';
+}

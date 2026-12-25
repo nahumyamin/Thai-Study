@@ -20,10 +20,10 @@ function ConnectorChips() {
     <div className="flex flex-wrap gap-2">
       {CONNECTORS.map(c => (
         <div key={c.thai}
-          className="flex flex-col items-center gap-0.5 px-4 py-2.5 rounded-xl border border-border bg-muted/40 select-none">
+          className="flex flex-col items-center gap-0.5 px-4 py-2.5 rounded-lg border border-border bg-muted/40 select-none">
           <span className="text-xl font-thai-display text-foreground leading-tight">{c.thai}</span>
-          {showRomaji && <span className="text-[0.6rem] italic text-muted-foreground">{c.rom}</span>}
-          <span className="text-[0.65rem] font-medium text-muted-foreground">{c.en}</span>
+          {showRomaji && <span className="text-xs italic text-muted-foreground">{c.rom}</span>}
+          <span className="text-xs font-medium text-muted-foreground">{c.en}</span>
         </div>
       ))}
     </div>
@@ -33,20 +33,20 @@ function ConnectorChips() {
 // ── Context block (problem + when to use + practice) ─────────────
 function ContextBlock({ problem, when, practice }) {
   return (
-    <div className="rounded-xl border border-border bg-card overflow-hidden mb-5">
+    <div className="rounded-lg border border-border bg-card overflow-hidden mb-5">
       {/* Problem */}
       <div className="px-5 py-4 border-b border-border/60">
-        <div className="text-[0.62rem] font-bold uppercase tracking-widest text-muted-foreground mb-2">The problem</div>
+        <div className="text-xs font-bold text-muted-foreground mb-2">The problem</div>
         <p className="text-sm text-foreground leading-relaxed">{problem}</p>
       </div>
       {/* When + Practice side by side */}
       <div className="grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 sm:divide-x divide-border/60">
         <div className="px-5 py-4">
-          <div className="text-[0.62rem] font-bold uppercase tracking-widest text-muted-foreground mb-2">When to use it</div>
+          <div className="text-xs font-bold text-muted-foreground mb-2">When to use it</div>
           <p className="text-sm text-muted-foreground leading-relaxed">{when}</p>
         </div>
         <div className="px-5 py-4">
-          <div className="text-[0.62rem] font-bold uppercase tracking-widest text-muted-foreground mb-2">Practice routine</div>
+          <div className="text-xs font-bold text-muted-foreground mb-2">Practice routine</div>
           <p className="text-sm text-muted-foreground leading-relaxed">{practice}</p>
         </div>
       </div>
@@ -64,16 +64,16 @@ function Playbook1() {
         practice="Pick one Thai word from today's study. Don't think of an English topic — just sit with the word. Use steps 1–3 to get a short sentence (even two words). Then do step 4 once to extend it with a connector. One word → one extended sentence, no translation. That's one rep."
       />
 
-      <div className="rounded-xl border border-primary/20 bg-primary/5 px-4 py-3 text-sm text-muted-foreground leading-relaxed mb-4">
+      <div className="rounded-lg border border-primary/20 bg-primary/5 px-4 py-3 text-sm text-muted-foreground leading-relaxed mb-4">
         <span className="font-medium text-foreground">One-line method: </span>
         Stay in the word → take the first thing → don't reject it → grow it sideways with แต่ / เพราะ / และ
       </div>
 
       <Accordion type="multiple" className="flex flex-col gap-2">
 
-        <AccordionItem value="s1" className="rounded-xl border border-border bg-card px-5 [&_button]:py-4">
+        <AccordionItem value="s1" className="rounded-lg border border-border bg-card px-5 [&_button]:py-4">
           <AccordionTrigger className="text-sm font-medium hover:no-underline gap-3">
-            <span className="font-serif italic text-primary text-2xl leading-none shrink-0 w-5">1</span>
+            <span className="font-serif italic text-primary-ink text-2xl leading-none shrink-0 w-5">1</span>
             Stay with the Thai word — don't translate first
           </AccordionTrigger>
           <AccordionContent>
@@ -83,9 +83,9 @@ function Playbook1() {
           </AccordionContent>
         </AccordionItem>
 
-        <AccordionItem value="s2" className="rounded-xl border border-border bg-card px-5 [&_button]:py-4">
+        <AccordionItem value="s2" className="rounded-lg border border-border bg-card px-5 [&_button]:py-4">
           <AccordionTrigger className="text-sm font-medium hover:no-underline gap-3">
-            <span className="font-serif italic text-primary text-2xl leading-none shrink-0 w-5">2</span>
+            <span className="font-serif italic text-primary-ink text-2xl leading-none shrink-0 w-5">2</span>
             Take the first Thai thing that surfaces
           </AccordionTrigger>
           <AccordionContent>
@@ -95,9 +95,9 @@ function Playbook1() {
           </AccordionContent>
         </AccordionItem>
 
-        <AccordionItem value="s3" className="rounded-xl border border-border bg-card px-5 [&_button]:py-4">
+        <AccordionItem value="s3" className="rounded-lg border border-border bg-card px-5 [&_button]:py-4">
           <AccordionTrigger className="text-sm font-medium hover:no-underline gap-3">
-            <span className="font-serif italic text-primary text-2xl leading-none shrink-0 w-5">3</span>
+            <span className="font-serif italic text-primary-ink text-2xl leading-none shrink-0 w-5">3</span>
             Don't reject it for being "too simple"
           </AccordionTrigger>
           <AccordionContent>
@@ -107,9 +107,9 @@ function Playbook1() {
           </AccordionContent>
         </AccordionItem>
 
-        <AccordionItem value="s4" className="rounded-xl border border-border bg-card px-5 [&_button]:py-4">
+        <AccordionItem value="s4" className="rounded-lg border border-border bg-card px-5 [&_button]:py-4">
           <AccordionTrigger className="text-sm font-medium hover:no-underline gap-3">
-            <span className="font-serif italic text-primary text-2xl leading-none shrink-0 w-5">4</span>
+            <span className="font-serif italic text-primary-ink text-2xl leading-none shrink-0 w-5">4</span>
             Grow sideways with connectors — not up with harder words
           </AccordionTrigger>
           <AccordionContent>
@@ -118,7 +118,7 @@ function Playbook1() {
                 Instead of swapping <strong className="font-thai-display text-base text-foreground">ดี</strong> for a fancier adjective, extend the sentence with connectors you already own. You build complexity through structure, not vocabulary — and the structure stays yours.
               </p>
               <div className="rounded-lg border border-border bg-muted/30 px-4 py-3 mb-4">
-                <div className="text-[0.62rem] font-semibold uppercase tracking-widest text-muted-foreground mb-3">Worked example</div>
+                <div className="text-xs font-semibold text-muted-foreground mb-3">Worked example</div>
                 <div className="flex flex-col gap-2">
                   {[
                     { thai: 'ระบบดี',                              en: 'the system is good' },
@@ -126,22 +126,22 @@ function Playbook1() {
                     { thai: 'ระบบดี แต่ ไม่สะดวก เพราะ ช้ามาก', en: "…because it's very slow" },
                   ].map((row, i) => (
                     <div key={i} className="flex items-baseline gap-2.5">
-                      <span className="text-muted-foreground/50 shrink-0 w-3 text-xs">{i > 0 ? '→' : ''}</span>
+                      <span className="text-muted-foreground shrink-0 w-3 text-xs">{i > 0 ? '→' : ''}</span>
                       <span className="font-thai-display text-base text-foreground">{row.thai}</span>
                       <span className="text-xs text-muted-foreground italic hidden sm:inline">{row.en}</span>
                     </div>
                   ))}
                 </div>
               </div>
-              <div className="text-[0.62rem] font-semibold uppercase tracking-widest text-muted-foreground mb-2">Connectors to keep ready</div>
+              <div className="text-xs font-semibold text-muted-foreground mb-2">Connectors to keep ready</div>
               <ConnectorChips />
             </div>
           </AccordionContent>
         </AccordionItem>
 
-        <AccordionItem value="s5" className="rounded-xl border border-border bg-card px-5 [&_button]:py-4">
+        <AccordionItem value="s5" className="rounded-lg border border-border bg-card px-5 [&_button]:py-4">
           <AccordionTrigger className="text-sm font-medium hover:no-underline gap-3">
-            <span className="font-serif italic text-primary text-2xl leading-none shrink-0 w-5">5</span>
+            <span className="font-serif italic text-primary-ink text-2xl leading-none shrink-0 w-5">5</span>
             Silent-word test: silence means recognise, not own
           </AccordionTrigger>
           <AccordionContent>
@@ -166,16 +166,16 @@ function Playbook2() {
         practice="Find 3 words you misspelled or hesitated on this week. Write each from memory without checking. Then compare against the correct form and name the culprit: was it a tone mark, a vowel, a final consonant, or a class confusion? Naming the error type makes the next fix stick faster."
       />
 
-      <div className="rounded-xl border border-primary/20 bg-primary/5 px-4 py-3 text-sm text-muted-foreground leading-relaxed mb-4">
+      <div className="rounded-lg border border-primary/20 bg-primary/5 px-4 py-3 text-sm text-muted-foreground leading-relaxed mb-4">
         <span className="font-medium text-foreground">One-line method: </span>
         Placeholder → sound it out syllable by syllable → drill trouble words Thai-only → cluster check
       </div>
 
       <Accordion type="multiple" className="flex flex-col gap-2">
 
-        <AccordionItem value="s1" className="rounded-xl border border-border bg-card px-5 [&_button]:py-4">
+        <AccordionItem value="s1" className="rounded-lg border border-border bg-card px-5 [&_button]:py-4">
           <AccordionTrigger className="text-sm font-medium hover:no-underline gap-3">
-            <span className="font-serif italic text-primary text-2xl leading-none shrink-0 w-5">1</span>
+            <span className="font-serif italic text-primary-ink text-2xl leading-none shrink-0 w-5">1</span>
             Write a placeholder — don't stop the chain to look up spelling
           </AccordionTrigger>
           <AccordionContent>
@@ -185,9 +185,9 @@ function Playbook2() {
           </AccordionContent>
         </AccordionItem>
 
-        <AccordionItem value="s2" className="rounded-xl border border-border bg-card px-5 [&_button]:py-4">
+        <AccordionItem value="s2" className="rounded-lg border border-border bg-card px-5 [&_button]:py-4">
           <AccordionTrigger className="text-sm font-medium hover:no-underline gap-3">
-            <span className="font-serif italic text-primary text-2xl leading-none shrink-0 w-5">2</span>
+            <span className="font-serif italic text-primary-ink text-2xl leading-none shrink-0 w-5">2</span>
             Sound out by syllable, then audit the usual culprits
           </AccordionTrigger>
           <AccordionContent>
@@ -203,10 +203,10 @@ function Playbook2() {
                   { label: 'Consonant class confusion',         ex: 'ข vs ค — different classes, different tone' },
                 ].map((item, i) => (
                   <li key={i} className="flex items-start gap-2.5 text-sm">
-                    <span className="font-serif italic text-primary shrink-0 mt-px">{i + 1}.</span>
+                    <span className="font-serif italic text-primary-ink shrink-0 mt-px">{i + 1}.</span>
                     <span>
                       <span className="text-foreground font-medium">{item.label}</span>
-                      <span className="text-muted-foreground/70 ml-2 text-xs italic">({item.ex})</span>
+                      <span className="text-muted-foreground ml-2 text-xs italic">({item.ex})</span>
                     </span>
                   </li>
                 ))}
@@ -215,9 +215,9 @@ function Playbook2() {
           </AccordionContent>
         </AccordionItem>
 
-        <AccordionItem value="s3" className="rounded-xl border border-border bg-card px-5 [&_button]:py-4">
+        <AccordionItem value="s3" className="rounded-lg border border-border bg-card px-5 [&_button]:py-4">
           <AccordionTrigger className="text-sm font-medium hover:no-underline gap-3">
-            <span className="font-serif italic text-primary text-2xl leading-none shrink-0 w-5">3</span>
+            <span className="font-serif italic text-primary-ink text-2xl leading-none shrink-0 w-5">3</span>
             Keep a trouble-words list and drill Thai-only
           </AccordionTrigger>
           <AccordionContent>
@@ -232,9 +232,9 @@ function Playbook2() {
           </AccordionContent>
         </AccordionItem>
 
-        <AccordionItem value="s4" className="rounded-xl border border-border bg-card px-5 [&_button]:py-4">
+        <AccordionItem value="s4" className="rounded-lg border border-border bg-card px-5 [&_button]:py-4">
           <AccordionTrigger className="text-sm font-medium hover:no-underline gap-3">
-            <span className="font-serif italic text-primary text-2xl leading-none shrink-0 w-5">4</span>
+            <span className="font-serif italic text-primary-ink text-2xl leading-none shrink-0 w-5">4</span>
             Cluster rule: a faint 'a' usually means a cluster, not สะ
           </AccordionTrigger>
           <AccordionContent>
@@ -254,7 +254,7 @@ function Playbook2() {
                   <div key={ex.right} className="rounded-lg border border-border bg-muted/30 p-3 text-center">
                     <div className="text-xl font-thai-display text-foreground">{ex.right}</div>
                     <div className="text-xs text-muted-foreground italic mt-0.5 mb-1">{ex.en}</div>
-                    <div className="text-[0.65rem] text-red-400 line-through opacity-70">{ex.wrong}</div>
+                    <div className="text-xs text-red-700 dark:text-red-300 line-through">{ex.wrong}</div>
                   </div>
                 ))}
               </div>
@@ -274,7 +274,7 @@ export default function PlaybooksPage() {
   return (
     <div className="max-w-[860px] mx-auto px-5 py-8">
       <h1 className="text-3xl font-serif font-normal mb-1">
-        Study <em className="text-primary not-italic font-medium">Playbooks</em>
+        Study <em className="text-primary-ink not-italic font-medium">Playbooks</em>
       </h1>
       <p className="text-sm text-muted-foreground leading-relaxed mt-1 mb-4">
         Two distinct methods for two distinct problems in Thai homework: <em>producing</em> a sentence without translating through English, and <em>encoding</em> a word you already own but can't spell. They address separate stages — use whichever one is blocking you.
@@ -283,28 +283,29 @@ export default function PlaybooksPage() {
       <Separator className="mb-6" />
 
       {/* Tab bar */}
-      <div className="flex gap-2 mb-7">
+      <div className="flex flex-col sm:flex-row gap-2 mb-7">
         {[
           { id: 'pb1', tag: 'Playbook 1', label: 'Building the Sentence', sub: 'producing Thai without translating' },
           { id: 'pb2', tag: 'Playbook 2', label: 'Writing It Down',       sub: 'encoding words you already own'    },
         ].map(t => (
           <button
             key={t.id}
+            aria-pressed={tab === t.id}
             onClick={() => setTab(t.id)}
             className={cn(
-              'flex-1 flex flex-col items-start px-4 py-3 rounded-xl border text-left transition-colors',
+              'flex-1 flex flex-col items-start px-4 py-3 rounded-lg border text-left transition-colors',
               tab === t.id
                 ? 'bg-zinc-900 text-white border-zinc-900 dark:bg-primary dark:text-primary-foreground dark:border-primary'
                 : 'bg-transparent border-border text-muted-foreground hover:text-foreground hover:bg-muted/50'
             )}
           >
-            <span className={cn('text-[0.6rem] font-bold uppercase tracking-widest mb-0.5',
-              tab === t.id ? 'text-white/50 dark:text-primary-foreground/50' : 'text-muted-foreground/60')}>
+            <span className={cn('text-xs font-bold   mb-0.5',
+              tab === t.id ? '' : 'text-muted-foreground')}>
               {t.tag}
             </span>
             <span className="text-sm font-semibold leading-tight">{t.label}</span>
             <span className={cn('text-xs mt-0.5 leading-tight hidden sm:block',
-              tab === t.id ? 'text-white/60 dark:text-primary-foreground/60' : 'text-muted-foreground/70')}>
+              tab === t.id ? '' : 'text-muted-foreground')}>
               {t.sub}
             </span>
           </button>

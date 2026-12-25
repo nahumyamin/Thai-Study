@@ -1,16 +1,28 @@
 import { useState, useRef, useCallback, useMemo, useEffect, useLayoutEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { PASSAGES, PASSAGE_DIFFICULTY } from '../data/passages.js';
+import { PASSAGES, passageLevel } from '../data/passages.js';
 import { PASSAGE_TRANSLATIONS } from '../data/passageTranslations.js';
 import { POS_CATEGORIES, POS_LEXICON } from '../data/posLexicon.js';
 import { segmentParagraph } from '@/lib/segmentThai.js';
 import { allVocab } from '../data/vocab.js';
-import { Card, CardContent } from '@/components/ui/card';
 import { Separator } from '@/components/ui/separator';
+import { useSearchParams } from 'react-router-dom';
+import { logStudy } from '@/lib/activity.js';
+import { BookType, Check, Languages, Pause, Play, Repeat, RotateCcw, Search, Square, Volume2 } from 'lucide-react';
+import { TOPIC_GROUPS } from '../data/topicLabels.js';
+import { Button } from '@/components/ui/button';
+import OptionGroup from '@/components/OptionGroup.jsx';
+import SpeakButton from '@/components/SpeakButton.jsx';
+import AddToList from '@/components/AddToList.jsx';
+import { canSpeak, getRate, RATES, setRate } from '@/lib/speech.js';
 import { useRomaji } from '../context/RomajiContext.jsx';
 import { useScrollTopOnChange } from '@/lib/useScrollTopOnChange.js';
 import PassageFontControl, { FONT_MIN, FONT_MAX } from '@/components/PassageFontControl.jsx';
 import { cn } from '@/lib/utils';
+import { readRaw, writeRaw } from '@/lib/storage.js';
+
+// Skips values already in place, so just opening the page never writes
+const keep = (key, value, initial) => { if ((readRaw(key) ?? initial) !== value) writeRaw(key, value); };
 
 // ── Vocab tokenizer ───────────────────────────────────────────────
 const vocabMap = new Map();
@@ -18,6 +30,8 @@ allVocab.forEach(w => vocabMap.set(w.thai, w));
 const vocabSet = new Set(vocabMap.keys());
 
 const POS_COLOR = Object.fromEntries(POS_CATEGORIES.map(c => [c.id, c.color]));
+// Non-colour cue: a short code under each highlighted word, explained in the legend
+const POS_CODE = { n: 'N', pron: 'Pr', v: 'V', adj: 'Aj', adv: 'Av', prep: 'Pp', conj: 'Cj', part: 'Pt', clf: 'Cl', other: '·' };
 const THAI_RE = /[฀-๿]/;
 
 // Tokenize a paragraph into words (shared segmentation in lib/segmentThai),
@@ -102,41 +116,47 @@ function PassageTable({ table, showTranslation }) {
   );
 }
 
-// Legend for grammar-highlight mode: one chip per part-of-speech color.
+// Legend for grammar-highlight mode: one code + colour per part of speech.
 function GrammarLegend() {
   return (
-    <div className="flex flex-wrap gap-x-4 gap-y-1.5 mb-5 px-4 py-3 rounded-lg border border-border bg-muted/30">
-      {POS_CATEGORIES.map(c => (
-        <span key={c.id} className="flex items-center gap-1.5 text-xs text-muted-foreground">
-          <span
-            className="inline-block w-3 h-3 rounded-sm shrink-0"
-            style={{ backgroundColor: c.color + '59', boxShadow: `inset 0 0 0 1px ${c.color}` }}
-          />
-          <span className="font-medium text-foreground">{c.label}</span>
-          <span className="font-thai-display">{c.th}</span>
-        </span>
-      ))}
+    <div className="mb-5 p-4 rounded-lg border border-border bg-muted">
+      <p className="text-sm mb-2">Each word carries a code for its part of speech.</p>
+      <ul className="flex flex-wrap gap-x-5 gap-y-2">
+        {POS_CATEGORIES.map(c => (
+          <li key={c.id} className="flex items-center gap-2 text-sm">
+            <span
+              className="inline-flex h-6 min-w-7 items-center justify-center rounded-sm px-1 text-xs font-semibold text-foreground"
+              style={{ backgroundColor: c.color + '33', boxShadow: `inset 0 -2px 0 ${c.color}` }}
+            >
+              {POS_CODE[c.id]}
+            </span>
+            {c.label} <span lang="th" className="font-thai-display">{c.th}</span>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
 
 function PassageText({ paragraphs, onWordClick, activeWord, spokenRange, translations, showTranslation, table, showGrammar }) {
   const isSpoken = (tok) => spokenRange && tok.start < spokenRange.end && tok.end > spokenRange.start;
-  // 20%-alpha tint of the category color; skipped while the word is being
-  // spoken so the read-aloud highlight stays visible on top.
-  const tintStyle = (tok, spoken) =>
-    showGrammar && tok.pos && !spoken ? { backgroundColor: POS_COLOR[tok.pos] + '33' } : undefined;
+  const grammarStyle = (tok, spoken) =>
+    showGrammar && tok.pos ? { backgroundColor: spoken ? undefined : POS_COLOR[tok.pos] + '26', boxShadow: `inset 0 -2px 0 ${POS_COLOR[tok.pos]}` } : undefined;
+  const code = (tok) => showGrammar && tok.pos && tok.pos !== 'other'
+    ? <span className="ml-px align-super text-[max(12px,0.55em)] leading-none font-sans font-semibold select-none" aria-hidden>{POS_CODE[tok.pos]}</span>
+    : null;
   return (
     <div>
       {paragraphs.map((toks, pi) => (
-        <div key={pi} className={pi < paragraphs.length - 1 ? 'mb-4' : ''}>
-          <p>
+        <div key={pi} className={pi < paragraphs.length - 1 ? 'mb-5' : ''}>
+          <p lang="th" style={{ lineHeight: 2.2 }}>
             {toks.map((tok, ti) => {
               const spoken = isSpoken(tok);
+              const spokenCls = spoken && 'bg-primary/40 outline-2 outline-foreground rounded-[3px]';
               if (!tok.def) {
                 return (
-                  <span key={ti} style={tintStyle(tok, spoken)} className={spoken ? 'bg-primary/30 rounded-[3px]' : undefined}>
-                    {tok.text}
+                  <span key={ti} style={grammarStyle(tok, spoken)} className={cn(spokenCls)}>
+                    {tok.text}{code(tok)}
                   </span>
                 );
               }
@@ -145,20 +165,25 @@ function PassageText({ paragraphs, onWordClick, activeWord, spokenRange, transla
                 <span
                   key={ti}
                   data-word
-                  style={tintStyle(tok, spoken)}
+                  role="button"
+                  tabIndex={0}
+                  aria-expanded={isActive}
+                  style={grammarStyle(tok, spoken)}
                   className={cn(
-                    'cursor-pointer rounded-sm transition-colors border-b border-dotted border-primary',
-                    spoken ? 'bg-primary/30' : isActive ? 'bg-primary/10' : 'hover:bg-primary/10'
+                    'cursor-pointer rounded-sm transition-colors underline decoration-dotted decoration-1 underline-offset-[0.35em] hover:bg-accent hover:decoration-solid',
+                    isActive && 'bg-accent decoration-solid decoration-2',
+                    spokenCls,
                   )}
                   onClick={(e) => onWordClick(tok, e)}
+                  onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onWordClick(tok, e); } }}
                 >
-                  {tok.text}
+                  {tok.text}{code(tok)}
                 </span>
               );
             })}
           </p>
           {showTranslation && translations?.[pi] && (
-            <p className="text-muted-foreground/75 text-[0.8em] leading-[1.75]">
+            <p className="text-foreground text-[0.9em] leading-[1.7] border-l-2 border-primary pl-3 mt-1">
               {translations[pi]}
             </p>
           )}
@@ -172,12 +197,6 @@ function PassageText({ paragraphs, onWordClick, activeWord, spokenRange, transla
 }
 
 // ── Difficulty styling ────────────────────────────────────────────
-const DIFF_STRIP = {
-  beginner:     '#16a34a',
-  intermediate: '#d97706',
-  advanced:     '#dc2626',
-};
-
 // High-contrast badge: dark-on-light / light-on-dark
 const DIFF_BADGE = {
   beginner:
@@ -188,84 +207,17 @@ const DIFF_BADGE = {
     'text-red-900 bg-red-100 border-red-300 dark:text-red-200 dark:bg-red-900/60 dark:border-red-700',
 };
 
+const LEVEL_MARK = { beginner: '●○○', intermediate: '●●○', advanced: '●●●' };
+
 function DifficultyBadge({ level, className }) {
   return (
     <span className={cn(
-      'text-[0.62rem] font-bold uppercase tracking-widest px-2 py-0.5 rounded border shrink-0',
+      'text-xs font-semibold capitalize px-2 py-0.5 rounded border shrink-0',
       DIFF_BADGE[level] || DIFF_BADGE.intermediate,
       className
     )}>
-      {level}
+      <span aria-hidden className="mr-1">{LEVEL_MARK[level]}</span>{level}
     </span>
-  );
-}
-
-// ── Icons ─────────────────────────────────────────────────────────
-function SpeakerIcon() {
-  return (
-    <svg width="15" height="15" viewBox="0 0 14 14" fill="none">
-      <path d="M2 5H4.5L8 2V12L4.5 9H2V5Z" fill="currentColor" stroke="currentColor" strokeWidth="1.2" strokeLinejoin="round" />
-      <path d="M10 4.5C10.8 5.3 11.3 6.1 11.3 7C11.3 7.9 10.8 8.7 10 9.5" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
-    </svg>
-  );
-}
-
-function StopIcon() {
-  return (
-    <svg width="13" height="13" viewBox="0 0 14 14" fill="none">
-      <rect x="2" y="2" width="10" height="10" rx="2" fill="currentColor" />
-    </svg>
-  );
-}
-
-function PauseIcon() {
-  return (
-    <svg width="13" height="13" viewBox="0 0 14 14" fill="none">
-      <rect x="2.5" y="2" width="3" height="10" rx="1" fill="currentColor" />
-      <rect x="8.5" y="2" width="3" height="10" rx="1" fill="currentColor" />
-    </svg>
-  );
-}
-
-function PlayIcon() {
-  return (
-    <svg width="13" height="13" viewBox="0 0 14 14" fill="none">
-      <path d="M3.5 2.5L11 7L3.5 11.5V2.5Z" fill="currentColor" />
-    </svg>
-  );
-}
-
-function ResetIcon() {
-  return (
-    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
-      <path d="M3 3v5h5" />
-    </svg>
-  );
-}
-
-function GrammarIcon() {
-  return (
-    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M12 22a1 1 0 0 1-1-1v-3H7a1 1 0 0 1-1-1V7a5 5 0 0 1 10 0v10a1 1 0 0 1-1 1h-2v3a1 1 0 0 1-1 1z" opacity="0" />
-      <rect x="3" y="4" width="7" height="6" rx="1.5" />
-      <rect x="14" y="4" width="7" height="6" rx="1.5" fill="currentColor" fillOpacity="0.25" />
-      <rect x="3" y="14" width="7" height="6" rx="1.5" fill="currentColor" fillOpacity="0.25" />
-      <rect x="14" y="14" width="7" height="6" rx="1.5" />
-    </svg>
-  );
-}
-
-function TranslateIcon() {
-  return (
-    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <path d="m5 8 6 6" />
-      <path d="m4 14 6-6 2-3" />
-      <path d="M2 5h12" />
-      <path d="M7 2h1" />
-      <path d="m22 22-5-10-5 10" />
-      <path d="M14 18h6" />
-    </svg>
   );
 }
 
@@ -276,74 +228,113 @@ function parseTitle(title) {
   return { thai: title.slice(0, sep), en: title.slice(sep + 3) };
 }
 
-// ── Passage card (browse grid) ────────────────────────────────────
-function PassageCard({ passage, idx, onSelect }) {
-  const diff  = PASSAGE_DIFFICULTY[passage.title] || 'intermediate';
-  const strip = DIFF_STRIP[diff];
-  const { thai, en } = parseTitle(passage.title);
-  const preview = passage.text.slice(0, 110) + '…';
+// ── Browse helpers ────────────────────────────────────────────────
+const LEVELS = ['beginner', 'intermediate', 'advanced'];
+const LENGTHS = [
+  { id: 'short',  label: 'Short',  hint: 'under 1,200 characters', test: n => n < 1200 },
+  { id: 'medium', label: 'Medium', hint: '1,200 to 1,700',         test: n => n >= 1200 && n <= 1700 },
+  { id: 'long',   label: 'Long',   hint: 'over 1,700',             test: n => n > 1700 },
+];
+const lengthOf = (p) => LENGTHS.find(l => l.test(p.text.length));
 
+// A passage's topic is the vocabulary topic that supplies most of its words,
+// ignoring general words that turn up everywhere.
+let topicCache = null;
+function passageTopics() {
+  if (topicCache) return topicCache;
+  const spread = new Map(allVocab.map(w => [w, PASSAGES.filter(p => p.text.includes(w.thai)).length]));
+  topicCache = PASSAGES.map(p => {
+    const score = {};
+    allVocab.forEach(w => {
+      if (w.topic !== 'grammar' && p.text.includes(w.thai)) score[w.topic] = (score[w.topic] ?? 0) + 1 / spread.get(w);
+    });
+    const best = Object.entries(score).sort((x, y) => y[1] - x[1])[0]?.[0];
+    return TOPIC_GROUPS.find(g => best in g.topics) ?? TOPIC_GROUPS[0];
+  });
+  return topicCache;
+}
+
+function PassageCard({ passage, idx, topic, onSelect }) {
+  const { thai, en } = parseTitle(passage.title);
   return (
     <button
+      type="button"
       onClick={() => onSelect(idx)}
-      className="group text-left rounded-xl border border-border bg-card hover:border-primary/30 hover:shadow-md transition-all duration-200 overflow-hidden flex flex-col w-full"
+      className="text-left rounded-lg border border-border bg-card hover:border-foreground hover:bg-accent transition-colors p-5 flex flex-col gap-3 w-full cursor-pointer"
     >
-      <div className="h-1 w-full shrink-0" style={{ background: strip }} />
-      <div className="p-4 flex flex-col flex-1 gap-2.5">
-        <div className="flex items-start justify-between gap-2">
-          <div className="min-w-0">
-            <div className="font-semibold text-sm text-foreground leading-snug truncate">{en}</div>
-            <div className="font-thai-display text-base text-muted-foreground leading-snug mt-0.5 truncate">{thai}</div>
-          </div>
-          <DifficultyBadge level={diff} />
-        </div>
-        <p className="text-xs text-muted-foreground leading-relaxed line-clamp-3 flex-1 font-thai-display">
-          {preview}
-        </p>
-        <div className="text-[0.63rem] text-muted-foreground/55 flex items-center gap-1 mt-0.5">
-          {passage.questions.length > 0 && <span>{passage.questions.length} questions</span>}
-          <span className="group-hover:translate-x-0.5 transition-transform">→</span>
-        </div>
-      </div>
+      <span>
+        <span className="block font-serif text-xl text-foreground leading-snug">{en}</span>
+        <span lang="th" className="block font-thai-display text-lg text-muted-foreground">{thai}</span>
+      </span>
+      <span lang="th" className="text-base text-muted-foreground line-clamp-2 flex-1">{passage.text.slice(0, 110)}…</span>
+      <span className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm text-muted-foreground">
+        <DifficultyBadge level={passageLevel(passage)} />
+        <span>{topic.label}</span>
+        <span>{lengthOf(passage).label}</span>
+        {passage.questions.length > 0 && <span>{passage.questions.length} questions</span>}
+      </span>
     </button>
   );
 }
 
 // ── Main component ────────────────────────────────────────────────
+// Filters and the open passage live in the URL (?level=…&topic=…&length=…&q=…&p=…),
+// so Back, a refresh or a shared link all keep them.
 export default function ReadingPassagesPage({ showPage }) {
-  const [selectedIdx, setSelectedIdx] = useState(null);
-  const [diffFilter, setDiffFilter]   = useState('all');
+  const [params, setParams] = useSearchParams();
+  const openIdx = Number(params.get('p')) - 1;
+  const selectedIdx = params.get('p') && PASSAGES[openIdx] ? openIdx : null;
+  const levelFilter = params.get('level') ?? '';
+  const topicFilter = params.get('topic') ?? '';
+  const lengthFilter = params.get('length') ?? '';
+  const query = params.get('q') ?? '';
+
+  const setParam = useCallback((changes, options) => {
+    setParams(prev => {
+      const next = new URLSearchParams(prev);
+      Object.entries(changes).forEach(([k, v]) => { if (v) next.set(k, v); else next.delete(k); });
+      return next;
+    }, options);
+  }, [setParams]);
+
   const [speaking, setSpeaking]       = useState(false);
+  const [audioError, setAudioError]   = useState(false);
+  const [rate, setRateState]          = useState(getRate);
+  const [repeat, setRepeat]           = useState(false);
+  const repeatRef                     = useRef(false);
+  const startAt                       = useRef(0);
   const [popup, setPopup]             = useState(null);
   const { showRomaji } = useRomaji();
   const [activeWord, setActiveWord]   = useState(null);
   const [paused, setPaused]           = useState(false);
   const [spokenRange, setSpokenRange] = useState(null);
   const [fontScale, setFontScale]     = useState(() => {
-    const v = parseFloat(localStorage.getItem('passage-font-scale'));
+    const v = parseFloat(readRaw('passage-font-scale'));
     return v >= FONT_MIN && v <= FONT_MAX ? v : FONT_MIN;
   });
   const [showTranslation, setShowTranslation] = useState(
-    () => localStorage.getItem('passage-show-translation') === '1'
+    () => readRaw('passage-show-translation') === '1'
   );
   const [showGrammar, setShowGrammar] = useState(
-    () => localStorage.getItem('passage-show-grammar') === '1'
+    () => readRaw('passage-show-grammar') === '1'
   );
   const popupRef = useRef();
+  const currentUtt = useRef(null);
+  const speakRef = useRef(null);
 
   // Stop any speech if the user leaves the passages page entirely.
   useEffect(() => () => window.speechSynthesis?.cancel(), []);
 
   useEffect(() => {
-    localStorage.setItem('passage-font-scale', String(fontScale));
+    keep('passage-font-scale', String(fontScale), String(FONT_MIN));
   }, [fontScale]);
 
   useEffect(() => {
-    localStorage.setItem('passage-show-translation', showTranslation ? '1' : '0');
+    keep('passage-show-translation', showTranslation ? '1' : '0', '0');
   }, [showTranslation]);
 
   useEffect(() => {
-    localStorage.setItem('passage-show-grammar', showGrammar ? '1' : '0');
+    keep('passage-show-grammar', showGrammar ? '1' : '0', '0');
   }, [showGrammar]);
 
   // Selecting a passage / going back swaps the view without a route change,
@@ -351,6 +342,7 @@ export default function ReadingPassagesPage({ showPage }) {
   useScrollTopOnChange(selectedIdx);
 
   const stopSpeech = useCallback(() => {
+    if (currentUtt.current) { currentUtt.current.onend = null; currentUtt.current = null; }
     window.speechSynthesis?.cancel();
     setSpeaking(false);
     setPaused(false);
@@ -359,37 +351,76 @@ export default function ReadingPassagesPage({ showPage }) {
 
   const selectPassage = useCallback((idx) => {
     stopSpeech();
-    setSelectedIdx(idx);
+    startAt.current = 0;
+    setAudioError(false);
+    setParam({ p: String(idx + 1) });
     setPopup(null);
     setActiveWord(null);
-  }, [stopSpeech]);
+  }, [stopSpeech, setParam]);
 
   const goBack = useCallback(() => {
     stopSpeech();
-    setSelectedIdx(null);
+    setParam({ p: '' });
     setPopup(null);
     setActiveWord(null);
-  }, [stopSpeech]);
+  }, [stopSpeech, setParam]);
 
-  const handleSpeak = useCallback(() => {
-    if (!('speechSynthesis' in window) || selectedIdx === null) return;
+  // Opening a passage marks the day as studied
+  useEffect(() => { if (selectedIdx !== null) logStudy(0); }, [selectedIdx]);
+
+  // Browser Back closes the passage without calling goBack
+  useEffect(() => {
+    window.speechSynthesis?.cancel();
+  }, [selectedIdx]);
+
+  // Speaks from a character offset, so changing speed continues mid-passage.
+  const speakFrom = useCallback((from, speed) => {
+    if (selectedIdx === null) return;
+    if (!canSpeak()) { setAudioError(true); return; }
     const ss = window.speechSynthesis;
     ss.cancel();
     const text = PASSAGES[selectedIdx].text;
-    const utt = new SpeechSynthesisUtterance(text);
+    const utt = new SpeechSynthesisUtterance(text.slice(from));
     utt.lang = 'th-TH';
-    utt.rate = 0.82;
-    utt.onstart = () => { setSpeaking(true); setPaused(false); };
-    utt.onend   = () => { setSpeaking(false); setPaused(false); setSpokenRange(null); };
-    utt.onerror = () => { setSpeaking(false); setPaused(false); setSpokenRange(null); };
+    utt.rate = speed;
+    const done = () => { setSpeaking(false); setPaused(false); setSpokenRange(null); };
+    let started = false;
+    utt.onstart = () => { started = true; setSpeaking(true); setPaused(false); setAudioError(false); };
+    utt.onend = () => {
+      startAt.current = 0;
+      // Ending without ever starting means the browser could not speak it
+      if (!started) { done(); setAudioError(true); return; }
+      if (repeatRef.current) speakRef.current?.(0, getRate());
+      else done();
+    };
+    utt.onerror = (e) => {
+      done();
+      if (e.error === 'canceled' || e.error === 'interrupted') return;
+      setAudioError(true);
+    };
     utt.onboundary = (e) => {
       if (e.name && e.name !== 'word') return;
-      const start = e.charIndex ?? 0;
+      const start = from + (e.charIndex ?? 0);
+      startAt.current = start;
       setSpokenRange({ start, end: chunkEnd(text, start, e.charLength || 0) });
     };
+    // A cancelled utterance may still fire `end`; it must not trigger a repeat.
+    if (currentUtt.current) { currentUtt.current.onend = null; currentUtt.current.onerror = null; currentUtt.current.onboundary = null; }
+    currentUtt.current = utt;
     // Chrome drops speak() called in the same tick as cancel(); defer it.
-    setTimeout(() => ss.speak(utt), 60);
+    setTimeout(() => { if (currentUtt.current === utt) ss.speak(utt); }, 60);
   }, [selectedIdx]);
+
+  useEffect(() => { speakRef.current = speakFrom; }, [speakFrom]);
+
+  const handleSpeak = useCallback(() => { startAt.current = 0; speakFrom(0, getRate()); }, [speakFrom]);
+
+  const changeRate = (value) => {
+    setRate(value);
+    setRateState(value);
+    if (speaking) speakFrom(startAt.current, value);
+  };
+  const toggleRepeat = () => { repeatRef.current = !repeatRef.current; setRepeat(repeatRef.current); };
 
   const pauseSpeech  = useCallback(() => { window.speechSynthesis?.pause();  setPaused(true);  }, []);
   const resumeSpeech = useCallback(() => { window.speechSynthesis?.resume(); setPaused(false); }, []);
@@ -397,12 +428,25 @@ export default function ReadingPassagesPage({ showPage }) {
   const resetSpeech  = useCallback(() => { handleSpeak(); }, [handleSpeak]);
 
   const handleWordClick = useCallback((tok, e) => {
-    const rect = e.target.getBoundingClientRect();
+    const rect = e.currentTarget.getBoundingClientRect();
+    returnFocus.current = e.currentTarget;
     setActiveWord(tok.text);
     setPopup({ word: tok.def, anchor: { left: rect.left, top: rect.top, bottom: rect.bottom } });
   }, []);
 
+  const returnFocus = useRef(null);
   const closePopup = () => { setPopup(null); setActiveWord(null); };
+  useEffect(() => {
+    if (!popup) return;
+    const onKey = (e) => {
+      if (e.key !== 'Escape' || e.target.closest?.('[role="dialog"][data-slot]')) return;
+      setPopup(null);
+      setActiveWord(null);
+      returnFocus.current?.focus();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [popup]);
 
   // Position the popup after it renders: below the tapped word when there is
   // room, flipped above it otherwise, and always clamped inside the viewport.
@@ -418,80 +462,72 @@ export default function ReadingPassagesPage({ showPage }) {
     setPopupPos({ x, y });
   }, [popup, showRomaji]);
 
-  // Counts per difficulty for filter tabs
-  const counts = useMemo(() => {
-    const c = { all: PASSAGES.length, beginner: 0, intermediate: 0, advanced: 0 };
-    PASSAGES.forEach(p => { const d = PASSAGE_DIFFICULTY[p.title] || 'intermediate'; c[d]++; });
-    return c;
-  }, []);
-
-  const filteredPassages = useMemo(() =>
-    PASSAGES.map((p, i) => ({ p, i }))
-      .filter(({ p }) => diffFilter === 'all' || PASSAGE_DIFFICULTY[p.title] === diffFilter),
-    [diffFilter]
-  );
+  const filteredPassages = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return PASSAGES.map((p, i) => ({ p, i, topic: passageTopics()[i] })).filter(({ p, topic }) =>
+      (!levelFilter || passageLevel(p) === levelFilter) &&
+      (!topicFilter || topic.id === topicFilter) &&
+      (!lengthFilter || lengthOf(p).id === lengthFilter) &&
+      (!q || p.title.toLowerCase().includes(q) || p.text.toLowerCase().includes(q)));
+  }, [levelFilter, topicFilter, lengthFilter, query]);
 
   const paragraphs = useMemo(
     () => (selectedIdx === null ? [] : buildParagraphs(PASSAGES[selectedIdx].text)),
     [selectedIdx]
   );
 
-  const FILTER_TABS = [
-    { id: 'all',          label: 'All',          count: counts.all },
-    { id: 'beginner',     label: 'Beginner',     count: counts.beginner },
-    { id: 'intermediate', label: 'Intermediate', count: counts.intermediate },
-    { id: 'advanced',     label: 'Advanced',     count: counts.advanced },
-  ];
-
   // ── Browse view ───────────────────────────────────────────────
   if (selectedIdx === null) {
+    const hasFilters = levelFilter || topicFilter || lengthFilter || query;
+    const reset = () => setParam({ level: '', topic: '', length: '', q: '' }, { replace: true });
+    const withAll = (label, items) => [{ value: '', label }, ...items];
     return (
       <div className="max-w-[1200px] mx-auto px-5 py-8">
         <h1 className="text-3xl font-serif font-normal mb-1">
-          Reading <em className="text-primary not-italic font-medium">Passages</em>
+          Reading <em className="text-primary-ink not-italic font-medium">Passages</em>
         </h1>
-        <p className="text-xs text-muted-foreground mt-1 mb-4">
-          New to reading Thai?{' '}
-          <button
-            className="underline underline-offset-2 hover:text-foreground transition-colors"
-            onClick={() => showPage('reading')}
-          >
-            Read the Reading Strategies guide
+        <p className="text-base text-muted-foreground mb-6">
+          Tap any underlined word for its meaning. Turn on translation, grammar codes or audio as you need them.{' '}
+          <button className="underline underline-offset-4 cursor-pointer" onClick={() => showPage('reading')}>
+            New to reading Thai?
           </button>
-          {' '}first.
         </p>
-        <Separator className="mb-6" />
 
-        {/* Difficulty filter tabs */}
-        <div className="flex flex-wrap gap-2 mb-6">
-          {FILTER_TABS.map(({ id, label, count }) => (
-            <button
-              key={id}
-              onClick={() => setDiffFilter(id)}
-              className={cn(
-                'flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-sm font-medium transition-all',
-                diffFilter === id
-                  ? 'bg-zinc-900 text-white border-zinc-900 dark:bg-primary dark:text-primary-foreground dark:border-primary'
-                  : 'border-border bg-card text-muted-foreground hover:border-primary/40 hover:text-foreground'
-              )}
-            >
-              {label}
-              <span className={cn(
-                'text-[0.65rem] font-bold tabular-nums px-1.5 py-0.5 rounded-full',
-                diffFilter === id
-                  ? 'bg-primary-foreground/20 text-primary-foreground'
-                  : 'bg-muted text-muted-foreground'
-              )}>
-                {count}
-              </span>
-            </button>
-          ))}
+        <div className="rounded-lg border border-border bg-card p-4 mb-6 space-y-4">
+          <label className="relative block">
+            <span className="sr-only">Search passages</span>
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-5 text-muted-foreground" aria-hidden />
+            <input
+              type="search"
+              value={query}
+              onChange={e => setParam({ q: e.target.value }, { replace: true })}
+              placeholder="Search titles and text, in Thai or English"
+              className="w-full h-12 rounded-md border border-input bg-background pl-10 pr-3 text-base"
+            />
+          </label>
+          <div className="flex flex-wrap gap-x-8 gap-y-4">
+            <OptionGroup label="Level" value={levelFilter} onChange={v => setParam({ level: v }, { replace: true })}
+              options={withAll('Any', LEVELS.map(l => ({ value: l, label: l[0].toUpperCase() + l.slice(1) })))} />
+            <OptionGroup label="Length" value={lengthFilter} onChange={v => setParam({ length: v }, { replace: true })}
+              options={withAll('Any', LENGTHS.map(l => ({ value: l.id, label: l.label })))} />
+            <OptionGroup label="Topic" value={topicFilter} onChange={v => setParam({ topic: v }, { replace: true })}
+              options={withAll('Any', TOPIC_GROUPS.filter(g => passageTopics().includes(g)).map(g => ({ value: g.id, label: g.label })))} />
+          </div>
         </div>
 
-        {/* Card grid */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          {filteredPassages.map(({ p, i }) => (
-            <PassageCard key={i} passage={p} idx={i} onSelect={selectPassage} />
+        <p className="flex flex-wrap items-center gap-3 text-base mb-4" role="status">
+          {filteredPassages.length} of {PASSAGES.length} passages
+          {hasFilters && <Button variant="outline" onClick={reset}>Clear filters</Button>}
+        </p>
+
+        {filteredPassages.length === 0 && (
+          <p className="rounded-lg border border-border p-8 text-center text-base">
+            Nothing matches these filters. Try a shorter search word, or clear one of the filters.
+          </p>
+        )}
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+          {filteredPassages.map(({ p, i, topic }) => (
+            <PassageCard key={p.title} passage={p} idx={i} topic={topic} onSelect={selectPassage} />
           ))}
         </div>
       </div>
@@ -500,14 +536,14 @@ export default function ReadingPassagesPage({ showPage }) {
 
   // ── Reading view ──────────────────────────────────────────────
   const passage      = PASSAGES[selectedIdx];
-  const difficulty   = PASSAGE_DIFFICULTY[passage.title] || 'intermediate';
+  const difficulty   = passageLevel(passage);
   const { thai, en } = parseTitle(passage.title);
   const translations = PASSAGE_TRANSLATIONS[passage.title];
 
   return (
     <div
       className="max-w-[1200px] mx-auto px-5 py-8 overflow-x-hidden"
-      onClick={(e) => { if (popup && !e.target.closest('[data-word]')) closePopup(); }}
+      onClick={(e) => { if (popup && !e.target.closest('[data-word]') && !e.target.closest('[role="dialog"]')) closePopup(); }}
     >
       {/* Back + header */}
       <div className="flex items-start gap-4 mb-1">
@@ -527,85 +563,53 @@ export default function ReadingPassagesPage({ showPage }) {
       </div>
       <Separator className="mb-5" />
 
-      {/* Meta row: difficulty + read-aloud controls */}
-      <div className="flex items-center gap-2 mb-5 flex-wrap">
+      {/* Toolbar */}
+      <div className="flex items-center gap-2 mb-3 flex-wrap">
         <DifficultyBadge level={difficulty} className="mr-1" />
         {!speaking ? (
-          <button
-            onClick={handleSpeak}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-border bg-card hover:border-primary/40 hover:text-primary text-sm text-muted-foreground transition-colors"
-          >
-            <SpeakerIcon />
-            Read aloud
-          </button>
+          <Button variant="outline" className="min-h-10" onClick={handleSpeak}><Volume2 aria-hidden /> Read aloud</Button>
         ) : (
           <>
-            <button
-              onClick={paused ? resumeSpeech : pauseSpeech}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-primary/50 bg-primary/8 text-primary text-sm transition-colors hover:bg-primary/15"
-            >
-              {paused ? <PlayIcon /> : <PauseIcon />}
-              {paused ? 'Resume' : 'Pause'}
-            </button>
-            <button
-              onClick={stopSpeech}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-border bg-card hover:border-primary/40 hover:text-primary text-sm text-muted-foreground transition-colors"
-            >
-              <StopIcon />
-              Stop
-            </button>
-            <button
-              onClick={resetSpeech}
-              title="Restart from the beginning"
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-border bg-card hover:border-primary/40 hover:text-primary text-sm text-muted-foreground transition-colors"
-            >
-              <ResetIcon />
-              Reset
-            </button>
+            <Button className="min-h-10" onClick={paused ? resumeSpeech : pauseSpeech}>
+              {paused ? <Play aria-hidden /> : <Pause aria-hidden />}{paused ? 'Resume' : 'Pause'}
+            </Button>
+            <Button variant="outline" className="min-h-10" onClick={stopSpeech}><Square aria-hidden /> Stop</Button>
+            <Button variant="outline" className="min-h-10" onClick={resetSpeech}><RotateCcw aria-hidden /> Restart</Button>
           </>
         )}
+        <button type="button" className="chip" aria-pressed={repeat} onClick={toggleRepeat}>
+          {repeat ? <Check className="size-4" aria-hidden /> : <Repeat className="size-4" aria-hidden />} Repeat
+        </button>
+        <label className="inline-flex items-center gap-2 text-sm">
+          Speed
+          <select value={rate} onChange={e => changeRate(Number(e.target.value))} className="h-10 rounded-md border border-input bg-card px-2 text-sm">
+            {RATES.map(r => <option key={r.value} value={r.value}>{r.label}</option>)}
+          </select>
+        </label>
         {translations && (
-          <button
-            onClick={() => setShowTranslation(s => !s)}
-            title={showTranslation ? 'Hide English translation' : 'Show English translation below each line'}
-            className={cn(
-              'flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-sm transition-colors',
-              showTranslation
-                ? 'border-primary/50 bg-primary/8 text-primary hover:bg-primary/15'
-                : 'border-border bg-card text-muted-foreground hover:border-primary/40 hover:text-primary'
-            )}
-          >
-            <TranslateIcon />
-            Translate
+          <button type="button" className="chip" aria-pressed={showTranslation} onClick={() => setShowTranslation(v => !v)}>
+            {showTranslation ? <Check className="size-4" aria-hidden /> : <Languages className="size-4" aria-hidden />} Translation
           </button>
         )}
-        <button
-          onClick={() => setShowGrammar(s => !s)}
-          title={showGrammar ? 'Hide grammar highlighting' : 'Color each word by its grammatical function'}
-          className={cn(
-            'flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-sm transition-colors',
-            showGrammar
-              ? 'border-primary/50 bg-primary/8 text-primary hover:bg-primary/15'
-              : 'border-border bg-card text-muted-foreground hover:border-primary/40 hover:text-primary'
-          )}
-        >
-          <GrammarIcon />
-          Grammar
+        <button type="button" className="chip" aria-pressed={showGrammar} onClick={() => setShowGrammar(v => !v)}>
+          {showGrammar ? <Check className="size-4" aria-hidden /> : <BookType className="size-4" aria-hidden />} Grammar
         </button>
-        {speaking && (
-          <span className="text-[0.65rem] text-muted-foreground animate-pulse">
-            {paused ? 'Paused' : 'Reading aloud…'}
-          </span>
-        )}
         <PassageFontControl scale={fontScale} setScale={setFontScale} />
       </div>
+      {audioError && (
+        <p role="alert" className="rounded-lg border-l-4 border-rose-600 bg-muted p-3 mb-4 text-sm">
+          This device couldn’t play Thai audio. Check that a Thai voice is installed in your system’s speech settings, then{' '}
+          <button className="underline underline-offset-4 font-semibold cursor-pointer" onClick={handleSpeak}>try again</button>.
+          The full text and translation are below.
+        </p>
+      )}
 
       {showGrammar && <GrammarLegend />}
 
       {/* Passage text */}
-      <Card className="mb-6 rounded-none shadow-none overflow-hidden">
-        <CardContent
-          className="p-6 leading-[2.2] text-foreground [overflow-wrap:break-word] [word-break:break-word] min-w-0"
+      <div className="mb-8 rounded-lg border border-border bg-card">
+        <div
+          className="p-5 md:p-8 max-w-[75ch] text-foreground [overflow-wrap:break-word] [word-break:break-word] min-w-0"
           style={{ fontSize: `${fontScale}rem` }}
         >
           <PassageText
@@ -618,21 +622,21 @@ export default function ReadingPassagesPage({ showPage }) {
             table={passage.table}
             showGrammar={showGrammar}
           />
-        </CardContent>
-      </Card>
+        </div>
+      </div>
 
       {/* Discussion questions */}
       {passage.questions.length > 0 && (
       <div className="border-t border-border pt-5 mb-8">
-        <div className="text-xs font-bold tracking-widest uppercase text-muted-foreground mb-3">
+        <div className="text-lg font-serif text-foreground mb-2">
           Discussion questions
         </div>
         {passage.questions.map((q, i) => (
           <div
             key={i}
-            className={`flex gap-3 py-2 text-sm text-muted-foreground leading-relaxed ${i < passage.questions.length - 1 ? 'border-b border-border' : ''}`}
+            className={`flex gap-3 py-2 text-base text-foreground leading-relaxed ${i < passage.questions.length - 1 ? 'border-b border-border' : ''}`}
           >
-            <span className="font-serif italic text-primary shrink-0 text-base leading-relaxed">{i + 1}.</span>
+            <span className="font-serif italic text-primary-ink shrink-0 text-base leading-relaxed">{i + 1}.</span>
             <span>{q}</span>
           </div>
         ))}
@@ -650,8 +654,8 @@ export default function ReadingPassagesPage({ showPage }) {
               <path d="M10 3L5 8L10 13" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"/>
             </svg>
             <span>
-              <span className="block text-[0.62rem] uppercase tracking-widest opacity-60">Previous</span>
-              <span className="block truncate max-w-[180px]">{parseTitle(PASSAGES[selectedIdx - 1].title).en}</span>
+              <span className="block text-sm text-muted-foreground">Previous</span>
+              <span className="block">{parseTitle(PASSAGES[selectedIdx - 1].title).en}</span>
             </span>
           </button>
         ) : <div />}
@@ -662,8 +666,8 @@ export default function ReadingPassagesPage({ showPage }) {
             className="flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground transition-colors bg-transparent border-none cursor-pointer text-right group ml-auto"
           >
             <span>
-              <span className="block text-[0.62rem] uppercase tracking-widest opacity-60">Next</span>
-              <span className="block truncate max-w-[180px]">{parseTitle(PASSAGES[selectedIdx + 1].title).en}</span>
+              <span className="block text-sm text-muted-foreground">Next</span>
+              <span className="block">{parseTitle(PASSAGES[selectedIdx + 1].title).en}</span>
             </span>
             <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
               <path d="M6 3L11 8L6 13" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"/>
@@ -677,16 +681,22 @@ export default function ReadingPassagesPage({ showPage }) {
       {popup && createPortal(
         <div
           ref={popupRef}
-          className="fixed z-50 bg-zinc-900 text-zinc-50 border border-zinc-700 shadow-lg rounded-md p-2.5 text-sm pointer-events-none max-w-[220px]"
+          role="dialog"
+          aria-label={`Meaning of ${popup.word.thai}`}
+          className="fixed z-40 bg-zinc-900 text-zinc-50 border border-zinc-600 shadow-lg rounded-lg p-3 text-base max-w-[min(18rem,calc(100vw-1rem))]"
           style={{
             left: popupPos?.x ?? 0,
             top: popupPos?.y ?? 0,
             visibility: popupPos ? 'visible' : 'hidden',
           }}
         >
-          <strong className="block">{popup.word.thai}</strong>
-          {showRomaji && <><em className="text-xs text-zinc-400">{popup.word.rom}</em><br /></>}
-          {popup.word.en}
+          <strong lang="th" className="block text-lg">{popup.word.thai}</strong>
+          {showRomaji && <em className="block text-sm text-zinc-300">{popup.word.rom}</em>}
+          <span className="block" role="status">{popup.word.en}</span>
+          <span className="flex items-center gap-1 mt-2">
+            <SpeakButton key={popup.word.thai} text={popup.word.thai} onDark size="sm" />
+            <AddToList word={popup.word.thai} onDark withLabel />
+          </span>
         </div>,
         document.body
       )}

@@ -1,56 +1,10 @@
-import { cn } from '@/lib/utils';
+import { SECTIONS, STUDY_HUBS } from '../data/studyHubs.js';
 
 const KOFI_URL = 'https://ko-fi.com/thaistudy';
 
-const SECTIONS = [
-  {
-    title: 'Vocabulary',
-    links: [
-      { label: 'Flashcards',    page: 'cards'   },
-      { label: 'Quiz',          page: 'quiz'    },
-      { label: 'Spaced Review', page: 'review'  },
-      { label: 'Fill the Blank', page: 'cloze'  },
-    ],
-  },
-  {
-    title: 'Grammar',
-    links: [
-      { label: 'Word Scramble',   page: 'scramble'        },
-      { label: 'Mistake Hunter',  page: 'mistake-hunter'  },
-      { label: 'Classifier Drop', page: 'classifier-drop' },
-    ],
-  },
-  {
-    title: 'Reading & Script',
-    links: [
-      { label: 'Class Rush',       page: 'rush'            },
-      { label: 'Consonant Cards',  page: 'consonant-cards' },
-      { label: 'Reading Passages', page: 'passages'        },
-      { label: 'Font Recognition', page: 'fonts'           },
-      { label: 'Months',           page: 'months'          },
-    ],
-  },
-  {
-    title: 'Reference',
-    links: [
-      { label: 'Grammar Patterns',      page: 'grammar'       },
-      { label: 'Pronunciation',         page: 'pronunciation' },
-      { label: 'Numbers & Classifiers', page: 'classifiers'   },
-      { label: 'Consonant Clusters',    page: 'clusters'      },
-      { label: 'Reading Strategies',    page: 'reading'       },
-      { label: 'Registers',             page: 'register'      },
-      { label: 'Playbooks',             page: 'playbooks'     },
-    ],
-  },
-  {
-    title: 'Culture',
-    links: [
-      { label: 'Thai Anthems', page: 'culture'   },
-      { label: 'Idioms',       page: 'idioms'    },
-      { label: 'Festivals',    page: 'festivals' },
-      { label: 'Thai Food',    page: 'food'      },
-    ],
-  },
+const COLUMNS = [
+  ...STUDY_HUBS.map(h => ({ id: h.id, title: h.label, links: h.tools })),
+  ...['reference', 'culture'].map(id => ({ id, title: SECTIONS[id].label, links: SECTIONS[id].tools })),
 ];
 
 function KofiIcon() {
@@ -61,7 +15,7 @@ function KofiIcon() {
   );
 }
 
-export default function Footer({ showPage }) {
+export default function Footer({ showPage, onFeedback }) {
   const year = new Date().getFullYear();
 
   return (
@@ -69,21 +23,23 @@ export default function Footer({ showPage }) {
       <div className="max-w-[1200px] mx-auto px-5 py-12">
 
         {/* Link grid */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-x-6 gap-y-10 mb-12">
-          {SECTIONS.map(section => (
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-x-6 gap-y-10 mb-12">
+          {COLUMNS.map(section => (
             <div key={section.title}>
-              <h3 className="text-[0.6rem] font-bold uppercase tracking-widest text-white/35 mb-3">
-                {section.title}
-              </h3>
-              <ul className="flex flex-col gap-2">
+              <h2 className="mb-2">
+                <a href={`${import.meta.env.BASE_URL}${section.id}`} onClick={(e) => { e.preventDefault(); showPage(section.id); }} className="font-serif text-base text-amber-300 hover:underline underline-offset-4">
+                  {section.title}
+                </a>
+              </h2>
+              <ul className="flex flex-col">
                 {section.links.map(link => (
                   <li key={link.page}>
                     <a
-                      href={`/${link.page}`}
+                      href={`${import.meta.env.BASE_URL}${link.page}`}
                       onClick={(e) => { e.preventDefault(); showPage(link.page); }}
-                      className="text-sm text-white/55 hover:text-white transition-colors"
+                      className="inline-block py-1 text-sm text-white/85 hover:text-white hover:underline underline-offset-4"
                     >
-                      {link.label}
+                      {link.name}
                     </a>
                   </li>
                 ))}
@@ -94,22 +50,25 @@ export default function Footer({ showPage }) {
 
         {/* Bottom bar */}
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pt-8 border-t border-white/[0.08]">
-          <div className="flex items-center gap-4">
-            <span className="text-xs text-white/25">© {year} Thai Study</span>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+            <span className="text-sm text-white/75">© {year} Thai Study</span>
             <a
-              href="/about"
+              href={`${import.meta.env.BASE_URL}about`}
               onClick={(e) => { e.preventDefault(); showPage('about'); }}
-              className="text-xs text-white/35 hover:text-white/70 transition-colors"
+              className="text-sm py-1 text-white/85 underline underline-offset-4"
             >
               About
             </a>
+            <button type="button" onClick={onFeedback} className="text-sm py-1 text-white/85 underline underline-offset-4 cursor-pointer">
+              Give feedback
+            </button>
           </div>
 
           <a
             href={KOFI_URL}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[#FF5E5B] hover:bg-[#e54e4b] text-white text-xs font-semibold transition-colors"
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-md bg-amber-400 hover:bg-amber-300 text-zinc-900 text-sm font-semibold transition-colors"
           >
             <KofiIcon />
             Support on Ko-fi

@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { readRaw, writeRaw } from '@/lib/storage.js';
 import { cn } from '@/lib/utils';
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription,
@@ -19,13 +20,14 @@ function StarRating({ value, onChange }) {
           type="button"
           onClick={() => onChange(n)}
           onMouseEnter={() => setHover(n)}
-          className="text-2xl leading-none transition-transform hover:scale-110 focus:outline-none"
+          className="text-2xl leading-none p-1 cursor-pointer"
+          aria-pressed={value === n}
           aria-label={`${n} star${n > 1 ? 's' : ''}`}
         >
           <span className={cn(
             'transition-colors',
-            n <= (hover || value) ? 'text-amber-400' : 'text-muted-foreground/30'
-          )}>★</span>
+            n <= (hover || value) ? 'text-primary-ink' : 'text-muted-foreground'
+          )}>{n <= (hover || value) ? '★' : '☆'}</span>
         </button>
       ))}
     </div>
@@ -34,8 +36,9 @@ function StarRating({ value, onChange }) {
 
 const PULSE_KEY = 'feedback-pulse-done';
 
-export default function FeedbackButton() {
-  const [open, setOpen]         = useState(false);
+// The floating button only shows where the window has room beside the content
+// (.feedback-fab in index.css). The footer has the same action at every size.
+export default function FeedbackButton({ open, onOpenChange: setOpen }) {
   const [rating, setRating]     = useState(0);
   const [purposes, setPurposes] = useState([]);
   const [level, setLevel]       = useState('');
@@ -49,12 +52,12 @@ export default function FeedbackButton() {
 
   // One-time first-visit pulse for discoverability
   useEffect(() => {
-    if (localStorage.getItem(PULSE_KEY)) return;
+    if (readRaw(PULSE_KEY)) return;
     const expand = setTimeout(() => {
       setPulsed(true);
       const collapse = setTimeout(() => {
         setPulsed(false);
-        localStorage.setItem(PULSE_KEY, '1');
+        writeRaw(PULSE_KEY, '1');
       }, 1800);
       return () => clearTimeout(collapse);
     }, 1500);
@@ -76,9 +79,9 @@ export default function FeedbackButton() {
   const togglePurpose = (p) =>
     setPurposes(prev => prev.includes(p) ? prev.filter(x => x !== p) : [...prev, p]);
 
-  const handleOpen = () => {
-    setRating(0); setPurposes([]); setLevel(''); setMessage(''); setStatus('idle');
-    setOpen(true);
+  const change = (next) => {
+    if (!next) { setRating(0); setPurposes([]); setLevel(''); setMessage(''); setStatus('idle'); }
+    setOpen(next);
   };
 
   const handleSubmit = async (e) => {
@@ -107,12 +110,12 @@ export default function FeedbackButton() {
           Padding is constant so no class switching happens on the button —
           only the span's max-width animates, driving a flicker-free expansion. */}
       <button
-        onClick={handleOpen}
+        onClick={() => change(true)}
         onMouseEnter={() => setHovered(true)}
         onMouseLeave={() => setHovered(false)}
         aria-label="Give feedback"
         className={cn(
-          'fixed bottom-6 right-6 z-40 h-12 flex items-center justify-center rounded-full',
+          'feedback-fab fixed bottom-6 right-6 z-40 h-12 items-center justify-center rounded-full',
           onFooter
             ? 'bg-white text-zinc-900 shadow-lg cursor-pointer'
             : 'bg-zinc-900 text-white shadow-lg cursor-pointer dark:bg-primary dark:text-primary-foreground',
@@ -135,14 +138,14 @@ export default function FeedbackButton() {
         </span>
       </button>
 
-      <Dialog open={open} onOpenChange={setOpen}>
+      <Dialog open={open} onOpenChange={change}>
         <DialogContent className="sm:max-w-[400px]">
           {status === 'success' ? (
             <div className="flex flex-col items-center gap-4 py-4 text-center">
               <div className="text-4xl">🙏</div>
               <DialogTitle>Thank you!</DialogTitle>
               <DialogDescription>Your feedback has been sent. It really helps.</DialogDescription>
-              <Button variant="outline" size="sm" onClick={() => setOpen(false)}>Close</Button>
+              <Button variant="outline" size="sm" onClick={() => change(false)}>Close</Button>
             </div>
           ) : (
             <form onSubmit={handleSubmit} className="flex flex-col gap-5">
@@ -218,7 +221,7 @@ export default function FeedbackButton() {
               )}
 
               <div className="flex justify-end gap-2 pt-1">
-                <Button type="button" variant="ghost" size="sm" onClick={() => setOpen(false)}>
+                <Button type="button" variant="ghost" size="sm" onClick={() => change(false)}>
                   Cancel
                 </Button>
                 <Button type="submit" size="sm" disabled={status === 'submitting'}>

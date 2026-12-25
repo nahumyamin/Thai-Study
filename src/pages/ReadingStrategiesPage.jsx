@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Separator } from '@/components/ui/separator';
@@ -16,7 +16,7 @@ function TipList({ tips }) {
     <ul className="mt-4 flex flex-col gap-2">
       {tips.map((t, i) => (
         <li key={i} className="flex gap-2 text-sm text-muted-foreground leading-relaxed">
-          <span className="text-primary shrink-0 mt-0.5">›</span>
+          <span className="text-primary-ink shrink-0 mt-0.5">›</span>
           {t.text}
         </li>
       ))}
@@ -31,7 +31,7 @@ function SyllableExamples({ examples }) {
       {examples.map((ex, i) => (
         <div key={i} className="rounded-lg border border-border bg-card p-4 flex flex-col gap-1">
           <div className="text-3xl font-light text-foreground text-center">{ex.thai}</div>
-          {showRomaji && <div className="text-sm italic text-primary text-center">{ex.rom}</div>}
+          {showRomaji && <div className="text-sm italic text-primary-ink text-center">{ex.rom}</div>}
           <div className="text-xs text-muted-foreground text-center leading-relaxed">{ex.label}</div>
         </div>
       ))}
@@ -55,7 +55,7 @@ function ParticleTable({ particles }) {
           {particles.map((p, i) => (
             <tr key={i} className={i % 2 === 0 ? '' : 'bg-muted/20'}>
               <td className="border border-border px-3 py-2 text-base text-foreground font-light">{p.thai}</td>
-              {showRomaji && <td className="border border-border px-3 py-2 text-sm italic text-primary">{p.rom}</td>}
+              {showRomaji && <td className="border border-border px-3 py-2 text-sm italic text-primary-ink">{p.rom}</td>}
               <td className="border border-border px-3 py-2 text-sm text-muted-foreground">{p.use}</td>
             </tr>
           ))}
@@ -80,7 +80,7 @@ function RegisterTable({ rows }) {
           {rows.map((r, i) => (
             <tr key={i} className={i % 2 === 0 ? '' : 'bg-muted/20'}>
               <td className="border border-border px-3 py-2 text-base text-foreground font-light">{r.spoken}</td>
-              <td className="border border-border px-3 py-2 text-base text-primary font-light">{r.formal}</td>
+              <td className="border border-border px-3 py-2 text-base text-primary-ink font-light">{r.formal}</td>
               <td className="border border-border px-3 py-2 text-sm text-muted-foreground">{r.meaning}</td>
             </tr>
           ))}
@@ -155,7 +155,7 @@ function ReadingTab({ showPage }) {
           <button
             key={s.id}
             onClick={() => document.getElementById(s.id)?.scrollIntoView({ behavior: 'smooth' })}
-            className="text-xs px-3 py-1.5 rounded-full border border-border text-muted-foreground hover:text-foreground hover:border-primary/40 transition-colors"
+            className="chip"
           >
             {s.title}
           </button>
@@ -168,7 +168,7 @@ function ReadingTab({ showPage }) {
 
       <div className="pt-6 border-t border-border flex items-center justify-between gap-4 flex-wrap">
         <div>
-          <div className="text-xs font-semibold uppercase tracking-widest text-muted-foreground mb-1">Practice this</div>
+          <div className="text-xs font-semibold text-muted-foreground mb-1">Practice this</div>
           <p className="text-sm text-muted-foreground">Apply these strategies on real Thai texts with the interactive reader.</p>
         </div>
         <Button variant="outline" size="sm" onClick={() => showPage('passages')} className="shrink-0">
@@ -189,7 +189,7 @@ function WritingTab() {
           <button
             key={s.id}
             onClick={() => document.getElementById('w-' + s.id)?.scrollIntoView({ behavior: 'smooth' })}
-            className="text-xs px-3 py-1.5 rounded-full border border-border text-muted-foreground hover:text-foreground hover:border-primary/40 transition-colors"
+            className="chip"
           >
             {s.title}
           </button>
@@ -213,12 +213,14 @@ function WritingTab() {
 }
 
 export default function ReadingStrategiesPage({ showPage }) {
-  const [tab, setTab] = useState('reading');
+  const [params, setParams] = useSearchParams();
+  const tab = params.get('tab') === 'writing' ? 'writing' : 'reading';
+  const setTab = (t) => setParams(t === 'writing' ? { tab: t } : {}, { replace: true });
 
   return (
     <div className="max-w-[1200px] mx-auto px-5 py-8">
       <h1 className="text-3xl font-serif font-normal mb-1">
-        Thai <em className="text-primary not-italic font-medium">Language Strategies</em>
+        Reading &amp; Writing <em className="text-primary-ink not-italic font-medium">Strategies</em>
       </h1>
       <Separator className="mb-6" />
 

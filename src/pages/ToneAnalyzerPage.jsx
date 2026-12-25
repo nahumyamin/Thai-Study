@@ -23,7 +23,7 @@ function ToneBadge({ toneKey }) {
   const info = TONE_INFO[toneKey];
   return (
     <span
-      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[0.7rem] font-semibold text-white"
+      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-semibold text-white"
       style={{ background: info.color }}
     >
       {info.nameEn} · {info.name}
@@ -36,7 +36,7 @@ function SyllableCard({ syl, analysis, index }) {
   const { tone, steps } = analysis;
 
   return (
-    <div className="border border-border rounded-2xl bg-card overflow-hidden flex flex-col min-w-[200px] max-w-[260px] animate-card-enter" style={{ animationDelay: `${index * 60}ms` }}>
+    <div className="border border-border rounded-lg bg-card overflow-hidden flex flex-col min-w-[200px] max-w-[260px] animate-card-enter" style={{ animationDelay: `${index * 60}ms` }}>
       {/* top strip — colour accent */}
       <div className="h-1" style={{ background: tone.color }} />
 
@@ -55,7 +55,7 @@ function SyllableCard({ syl, analysis, index }) {
       <div className="px-5 py-4 flex flex-col gap-2">
         {steps.map((step, i) => (
           <div key={i} className="text-xs leading-snug">
-            <span className="text-xs font-bold uppercase tracking-widest text-muted-foreground block mb-0.5">
+            <span className="text-xs font-bold text-muted-foreground block mb-0.5">
               {step.label}
             </span>
             <span className="text-foreground">{step.detail}</span>
@@ -76,7 +76,7 @@ const REFERENCE_ROWS = [
 function ToneDot({ toneKey }) {
   const info = TONE_INFO[toneKey];
   return (
-    <span className="inline-flex items-center gap-1 text-[0.7rem] font-medium whitespace-nowrap"
+    <span className="inline-flex items-center gap-1 text-xs font-medium whitespace-nowrap"
       style={{ color: info.color }}>
       {info.nameEn}
     </span>
@@ -94,7 +94,7 @@ function ToneReferenceTable() {
 
   return (
     <div className="overflow-x-auto mt-10">
-      <div className="text-[0.68rem] font-bold uppercase tracking-widest text-muted-foreground mb-3">
+      <div className="text-xs font-bold text-muted-foreground mb-3">
         Tone rule summary
       </div>
       <table className="w-full text-sm border-collapse min-w-[500px]">
@@ -104,7 +104,7 @@ function ToneReferenceTable() {
               Class
             </th>
             {cols.map(c => (
-              <th key={c.key} className="text-center text-[0.7rem] text-muted-foreground font-medium py-2 px-3 border-b border-border whitespace-pre-line">
+              <th key={c.key} className="text-center text-xs text-muted-foreground font-medium py-2 px-3 border-b border-border whitespace-pre-line">
                 {c.label}
               </th>
             ))}
@@ -125,7 +125,7 @@ function ToneReferenceTable() {
           ))}
         </tbody>
       </table>
-      <p className="text-[0.68rem] text-muted-foreground mt-2">
+      <p className="text-xs text-muted-foreground mt-2">
         ไม้ตรี (๊) and ไม้จัตวา (๋) always give high and rising tones respectively across all classes.
         Low-class consonants preceded by ห (ห นำ) behave as high class.
       </p>
@@ -186,7 +186,7 @@ export function ToneAnalyzerPanel() {
           value={input}
           onChange={e => setInput(e.target.value)}
           placeholder="พิมพ์คำภาษาไทย…"
-          className="w-full text-2xl px-4 py-3 rounded-xl border border-border bg-card focus:outline-none focus:ring-2 focus:ring-primary/30 font-light text-foreground placeholder:text-muted-foreground/40"
+          className="w-full text-2xl px-4 py-3 rounded-lg border border-border bg-card font-light text-foreground placeholder:text-muted-foreground"
         />
         {input && (
           <button
@@ -221,13 +221,13 @@ export function ToneAnalyzerPanel() {
           </div>
           <div className="relative inline-flex items-center justify-center">
             {speaking && (
-              <span className="absolute inset-0 rounded-full border-2 border-current text-primary pointer-events-none animate-speaker-ripple" />
+              <span className="absolute inset-0 rounded-full border-2 border-current text-primary-ink pointer-events-none animate-speaker-ripple" />
             )}
             <button
               onClick={handleSpeak}
               className={cn(
                 'relative p-2 bg-transparent border-none cursor-pointer transition-colors rounded-lg',
-                speaking ? 'text-primary' : 'text-muted-foreground hover:text-foreground'
+                speaking ? 'text-primary-ink' : 'text-muted-foreground hover:text-foreground'
               )}
               aria-label="Pronounce"
             >
@@ -248,14 +248,14 @@ export function ToneAnalyzerPanel() {
 
       {/* Could not parse */}
       {input.trim() && analyzed.length === 0 && (
-        <div className="text-center text-muted-foreground text-sm py-8 border border-border rounded-xl bg-card">
+        <div className="text-center text-muted-foreground text-sm py-8 border border-border rounded-lg bg-card">
           Could not identify Thai syllables in this input.
         </div>
       )}
 
       {/* Empty state */}
       {!input.trim() && (
-        <div className="text-center py-12 text-muted-foreground/40">
+        <div className="text-center py-12 text-muted-foreground">
           <div className="text-[4rem] leading-none mb-3 inline-block animate-breathe">ก</div>
           <div className="text-sm text-muted-foreground">
             Type any Thai word above to analyze its tones
@@ -274,7 +274,7 @@ export default function ToneAnalyzerPage() {
   return (
     <div className="max-w-[900px] mx-auto px-5 py-8">
       <h1 className="text-3xl font-serif font-normal mb-1">
-        Tone <em className="text-primary not-italic font-medium">Analyzer</em>
+        Tone <em className="text-primary-ink not-italic font-medium">Analyzer</em>
       </h1>
       <Separator className="mb-4" />
       <ToneAnalyzerPanel />

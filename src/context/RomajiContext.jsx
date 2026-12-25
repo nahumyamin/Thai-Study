@@ -1,4 +1,5 @@
-import { createContext, useContext, useState, useEffect } from 'react';
+import { readRaw, writeRaw } from '../lib/storage.js';
+import { createContext, useContext, useState } from 'react';
 
 // Single source of truth for the "show romanization" preference, so the
 // rōm toggle in the nav controls every romanized reading across the site.
@@ -12,15 +13,15 @@ const RomajiContext = createContext({
 });
 
 export function RomajiProvider({ children }) {
-  const [showRomaji, setShowRomaji] = useState(
-    () => localStorage.getItem('thai-study-romaji') !== 'false'
+  const [showRomaji, setShown] = useState(
+    () => readRaw('thai-study-romaji') !== 'false'
   );
 
-  useEffect(() => {
-    localStorage.setItem('thai-study-romaji', showRomaji ? 'true' : 'false');
-  }, [showRomaji]);
-
-  const toggleRomaji = () => setShowRomaji(r => !r);
+  const setShowRomaji = (show) => {
+    setShown(show);
+    writeRaw('thai-study-romaji', show ? 'true' : 'false');
+  };
+  const toggleRomaji = () => setShowRomaji(!showRomaji);
 
   return (
     <RomajiContext.Provider value={{ showRomaji, toggleRomaji, setShowRomaji }}>

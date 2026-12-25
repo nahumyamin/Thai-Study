@@ -1,8 +1,10 @@
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
+import { CircleAlert, MailCheck } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.jsx';
 import { supabase } from '../lib/supabase.js';
+import { friendlyAuthError } from '@/lib/authErrors.js';
 import { Button } from '@/components/ui/button';
-import { cn } from '@/lib/utils';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 
 function GoogleIcon() {
   return (
@@ -15,210 +17,144 @@ function GoogleIcon() {
   );
 }
 
-export default function AuthModal({ open, onClose, initialMode = 'signup' }) {
-  const { signInWithGoogle } = useAuth();
+const COPY = {
+  signup: { title: 'Create a free account', desc: 'Saves your word progress, spaced review schedule, streak and daily sentences.', submit: 'Create account', busy: 'Creating account…' },
+  login:  { title: 'Log in', desc: 'Pick up your saved progress on any device.', submit: 'Log in', busy: 'Logging in…' },
+  forgot: { title: 'Reset your password', desc: 'Enter your account email and we’ll send a link to choose a new password.', submit: 'Send reset link', busy: 'Sending…' },
+  reset:  { title: 'Choose a new password', desc: 'You’re signed in through the link from your email. Set a new password to finish.', submit: 'Save new password', busy: 'Saving…' },
+};
 
-  const [mode, setMode] = useState(initialMode);
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [error, setError] = useState(null);
-  const [loading, setLoading] = useState(false);
-  const [emailSent, setEmailSent] = useState(false);
-
-  // Reset state whenever modal opens or the intended mode changes
-  useEffect(() => {
-    if (open) {
-      setMode(initialMode);
-      setEmail('');
-      setPassword('');
-      setError(null);
-      setEmailSent(false);
-      setLoading(false);
-    }
-  }, [open, initialMode]);
-
-  if (!open) return null;
-
-  // ── Google OAuth ───────────────────────────────────────────────
-  const handleGoogle = async () => {
-    if (!supabase) { setError('Auth not configured. Please try a hard refresh.'); return; }
-    setLoading(true);
-    setError(null);
-    try {
-      const result = await signInWithGoogle();
-      if (result?.error) { setError(result.error.message); setLoading(false); }
-    } catch (e) {
-      setError(e.message);
-      setLoading(false);
-    }
-  };
-
-  // ── Email auth ─────────────────────────────────────────────────
-  const handleEmail = async (e) => {
-    e.preventDefault();
-    if (!supabase) { setError('Auth not configured.'); return; }
-    setLoading(true);
-    setError(null);
-
-    if (mode === 'signup') {
-      const { error } = await supabase.auth.signUp({
-        email: email.trim(),
-        password,
-        options: { emailRedirectTo: window.location.origin + window.location.pathname },
-      });
-      if (error) { setError(friendlyError(error.message)); setLoading(false); }
-      else { setEmailSent(true); setLoading(false); }
-    } else {
-      const { error } = await supabase.auth.signInWithPassword({
-        email: email.trim(),
-        password,
-      });
-      if (error) { setError(friendlyError(error.message)); setLoading(false); }
-      // on success, onAuthStateChange fires → modal will be dismissed by parent
-    }
-  };
-
-  // ── Email-sent confirmation screen ────────────────────────────
-  if (emailSent) {
-    return (
-      <div className="fixed inset-0 z-[300] flex items-center justify-center p-4">
-        <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={onClose} aria-hidden="true" />
-        <div className="relative bg-card rounded-2xl p-8 max-w-sm w-full shadow-2xl border border-border animate-page-in text-center">
-          <button onClick={onClose} className="absolute top-4 right-4 text-muted-foreground hover:text-foreground transition-colors bg-transparent border-none cursor-pointer text-xl leading-none p-1" aria-label="Close">✕</button>
-          <div className="text-4xl mb-4">✉️</div>
-          <h2 className="font-serif text-xl text-foreground mb-2">Check your email</h2>
-          <p className="text-sm text-muted-foreground leading-relaxed mb-5">
-            We sent a confirmation link to <span className="font-medium text-foreground">{email}</span>. Click it to activate your account.
-          </p>
-          <button
-            onClick={() => { setEmailSent(false); setMode('login'); }}
-            className="text-sm text-amber-600 hover:text-amber-500 transition-colors bg-transparent border-none cursor-pointer"
-          >
-            Back to sign in →
-          </button>
-        </div>
-      </div>
-    );
-  }
-
-  // ── Main modal ─────────────────────────────────────────────────
+function Field({ id, label, hint, ...props }) {
   return (
-    <div className="fixed inset-0 z-[300] flex items-center justify-center p-4">
-      <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={onClose} aria-hidden="true" />
-
-      <div className="relative bg-card rounded-2xl p-7 max-w-sm w-full shadow-2xl border border-border animate-page-in">
-        <button
-          onClick={onClose}
-          className="absolute top-4 right-4 text-muted-foreground hover:text-foreground transition-colors bg-transparent border-none cursor-pointer text-xl leading-none p-1"
-          aria-label="Close"
-        >✕</button>
-
-        {/* Brand */}
-        <div className="text-center mb-6">
-          <div className="font-serif text-2xl mb-1 text-foreground">
-            Thai <em className="text-amber-500 not-italic">Study</em>
-          </div>
-        </div>
-
-        {/* Mode tabs */}
-        <div className="flex rounded-lg border border-border p-0.5 mb-6">
-          {(['signup', 'login'] ).map(m => (
-            <button
-              key={m}
-              onClick={() => { setMode(m); setError(null); }}
-              className={cn(
-                'flex-1 text-sm py-2 rounded-md transition-all font-medium cursor-pointer border-none',
-                mode === m
-                  ? 'bg-foreground text-background shadow-sm'
-                  : 'text-muted-foreground hover:text-foreground bg-transparent'
-              )}
-            >
-              {m === 'signup' ? 'Sign up' : 'Log in'}
-            </button>
-          ))}
-        </div>
-
-        {/* Google */}
-        <button
-          onClick={handleGoogle}
-          disabled={loading}
-          className="w-full flex items-center justify-center gap-2.5 px-4 py-3 rounded-xl border border-border bg-background hover:bg-muted transition-colors text-sm font-medium text-foreground cursor-pointer disabled:opacity-50 shadow-sm mb-4"
-        >
-          <GoogleIcon />
-          Continue with Google
-        </button>
-
-        {/* Divider */}
-        <div className="flex items-center gap-3 mb-4">
-          <div className="flex-1 h-px bg-border" />
-          <span className="text-[0.7rem] text-muted-foreground uppercase tracking-wider">or</span>
-          <div className="flex-1 h-px bg-border" />
-        </div>
-
-        {/* Email form */}
-        <form onSubmit={handleEmail} className="space-y-3">
-          <div>
-            <label className="block text-xs text-muted-foreground mb-1.5 font-medium">Email</label>
-            <input
-              type="email"
-              value={email}
-              onChange={e => setEmail(e.target.value)}
-              required
-              placeholder="you@example.com"
-              className="w-full rounded-lg border border-border bg-background px-3 py-2.5 text-sm text-foreground placeholder:text-muted-foreground/50 focus:outline-none focus:ring-2 focus:ring-primary/30"
-            />
-          </div>
-          <div>
-            <label className="block text-xs text-muted-foreground mb-1.5 font-medium">Password</label>
-            <input
-              type="password"
-              value={password}
-              onChange={e => setPassword(e.target.value)}
-              required
-              placeholder={mode === 'signup' ? 'At least 6 characters' : '••••••••'}
-              minLength={mode === 'signup' ? 6 : undefined}
-              className="w-full rounded-lg border border-border bg-background px-3 py-2.5 text-sm text-foreground placeholder:text-muted-foreground/50 focus:outline-none focus:ring-2 focus:ring-primary/30"
-            />
-          </div>
-
-          {error && (
-            <p className="text-xs text-red-500 bg-red-50 dark:bg-red-950/30 rounded-lg px-3 py-2">
-              {error}
-            </p>
-          )}
-
-          <Button type="submit" disabled={loading} className="w-full">
-            {loading ? '…' : mode === 'signup' ? 'Create account' : 'Sign in'}
-          </Button>
-        </form>
-
-        {/* Switch mode */}
-        <p className="text-xs text-muted-foreground mt-4 text-center">
-          {mode === 'signup' ? (
-            <>Already have an account?{' '}
-              <button onClick={() => { setMode('login'); setError(null); }} className="text-foreground underline underline-offset-2 hover:text-primary transition-colors bg-transparent border-none cursor-pointer text-xs">
-                Log in
-              </button>
-            </>
-          ) : (
-            <>New here?{' '}
-              <button onClick={() => { setMode('signup'); setError(null); }} className="text-foreground underline underline-offset-2 hover:text-primary transition-colors bg-transparent border-none cursor-pointer text-xs">
-                Create account
-              </button>
-            </>
-          )}
-        </p>
-      </div>
+    <div>
+      <label htmlFor={id} className="block text-sm font-medium mb-1">{label}</label>
+      <input id={id} aria-describedby={hint ? `${id}-hint` : undefined} className="w-full h-11 rounded-md border border-input bg-background px-3 text-base" {...props} />
+      {hint && <p id={`${id}-hint`} className="text-sm text-muted-foreground mt-1">{hint}</p>}
     </div>
   );
 }
 
-function friendlyError(msg) {
-  if (!msg) return 'Something went wrong. Please try again.';
-  if (msg.includes('Invalid login credentials')) return 'Incorrect email or password.';
-  if (msg.includes('Email not confirmed')) return 'Please confirm your email first. Check your inbox.';
-  if (msg.includes('User already registered')) return 'An account with this email already exists. Try logging in.';
-  if (msg.includes('Password should be')) return 'Password must be at least 6 characters.';
-  if (msg.includes('Unable to validate')) return 'Please check your email address.';
-  return msg;
+// Mounted only while open (see App), so every opening starts clean.
+export default function AuthModal({ onClose, initialMode = 'signup', initialError = null }) {
+  const { signInWithGoogle, requestPasswordReset, updatePassword } = useAuth();
+  const [mode, setMode] = useState(initialMode);
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [confirm, setConfirm] = useState('');
+  const [error, setError] = useState(initialError);
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState(null); // null | 'confirm' | 'reset-sent' | 'updated'
+
+  const switchTo = (m) => { setMode(m); setError(null); setDone(null); setPassword(''); setConfirm(''); };
+
+  const run = async (action) => {
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await action();
+      if (result?.error) { setError(friendlyAuthError(result.error)); return null; }
+      return result ?? {};
+    } catch (e) {
+      setError(friendlyAuthError(e));
+      return null;
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const submit = async (e) => {
+    e.preventDefault();
+    const address = email.trim();
+    if (mode === 'reset' && password !== confirm) { setError('The two passwords don’t match.'); return; }
+
+    if (mode === 'signup') {
+      const res = await run(() => supabase.auth.signUp({
+        email: address, password,
+        options: { emailRedirectTo: window.location.origin + window.location.pathname },
+      }));
+      if (!res) return;
+      // Supabase reports an existing address as a user without identities
+      if (res.data?.user && res.data.user.identities?.length === 0) setError('An account with this email already exists. Log in, or reset your password.');
+      else if (res.data?.session) onClose();
+      else setDone('confirm');
+    } else if (mode === 'login') {
+      if (await run(() => supabase.auth.signInWithPassword({ email: address, password }))) onClose();
+    } else if (mode === 'forgot') {
+      if (await run(() => requestPasswordReset(address))) setDone('reset-sent');
+    } else if (await run(() => updatePassword(password))) setDone('updated');
+  };
+
+  const copy = COPY[mode];
+
+  if (done) {
+    const message = {
+      confirm: { title: 'Check your email', body: <>We sent a confirmation link to <strong>{email}</strong>. Open it to activate your account.</> },
+      'reset-sent': { title: 'Check your email', body: <>If there’s an account for <strong>{email}</strong>, a reset link is on its way. It can take a few minutes, so check your spam folder too. If you signed up with Google, use “Continue with Google” instead.</> },
+      updated: { title: 'Password updated', body: 'You’re signed in. Use your new password next time.' },
+    }[done];
+    return (
+      <Dialog open onOpenChange={o => { if (!o) onClose(); }}>
+        <DialogContent className="max-w-md">
+          <MailCheck className="size-8" aria-hidden />
+          <DialogTitle className="text-2xl font-serif font-normal">{message.title}</DialogTitle>
+          <DialogDescription className="text-base">{message.body}</DialogDescription>
+          <div className="flex flex-wrap gap-2">
+            <Button className="min-h-11" onClick={onClose}>{done === 'updated' ? 'Continue studying' : 'Done'}</Button>
+            {done === 'reset-sent' && <Button variant="outline" className="min-h-11" onClick={() => setDone(null)}>Use another email</Button>}
+          </div>
+        </DialogContent>
+      </Dialog>
+    );
+  }
+
+  return (
+    <Dialog open onOpenChange={o => { if (!o) onClose(); }}>
+      <DialogContent className="max-w-md max-h-[95dvh] overflow-y-auto">
+        <DialogTitle className="text-2xl font-serif font-normal">{copy.title}</DialogTitle>
+        <DialogDescription className="text-base">{copy.desc}</DialogDescription>
+
+        {(mode === 'signup' || mode === 'login') && (
+          <>
+            <Button variant="outline" className="min-h-11 w-full" disabled={busy} onClick={() => run(signInWithGoogle)}>
+              <GoogleIcon /> Continue with Google
+            </Button>
+            <p className="text-center text-sm text-muted-foreground">or use your email</p>
+          </>
+        )}
+
+        <form onSubmit={submit} className="space-y-4">
+          {mode !== 'reset' && (
+            <Field id="auth-email" label="Email" type="email" autoComplete="email" required value={email} onChange={e => setEmail(e.target.value)} />
+          )}
+          {mode !== 'forgot' && (
+            <Field id="auth-password" label={mode === 'reset' ? 'New password' : 'Password'} type="password" required
+              autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+              minLength={mode === 'login' ? undefined : 6}
+              hint={mode === 'login' ? undefined : 'At least 6 characters.'}
+              value={password} onChange={e => setPassword(e.target.value)} />
+          )}
+          {mode === 'reset' && (
+            <Field id="auth-confirm" label="Repeat new password" type="password" required autoComplete="new-password" value={confirm} onChange={e => setConfirm(e.target.value)} />
+          )}
+          {error && (
+            <p role="alert" className="flex gap-2 rounded-md border-l-4 border-rose-600 bg-rose-50 dark:bg-rose-950/40 p-3 text-sm text-foreground">
+              <CircleAlert className="size-5 shrink-0" aria-hidden />{error}
+            </p>
+          )}
+          <Button type="submit" className="min-h-11 w-full text-base" disabled={busy}>{busy ? copy.busy : copy.submit}</Button>
+        </form>
+
+        <div className="flex flex-wrap justify-between gap-x-4 gap-y-1 text-sm">
+          {mode === 'login' && <LinkButton onClick={() => switchTo('forgot')}>Forgot your password?</LinkButton>}
+          {mode === 'login' && <LinkButton onClick={() => switchTo('signup')}>Create an account</LinkButton>}
+          {mode === 'signup' && <LinkButton onClick={() => switchTo('login')}>Already have an account? Log in</LinkButton>}
+          {mode === 'forgot' && <LinkButton onClick={() => switchTo('login')}>Back to log in</LinkButton>}
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function LinkButton(props) {
+  return <button type="button" className="py-1.5 underline underline-offset-4 cursor-pointer" {...props} />;
 }

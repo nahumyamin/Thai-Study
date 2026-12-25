@@ -1,56 +1,56 @@
-import { getHub } from '../data/studyHubs.js';
-import { Separator } from '@/components/ui/separator';
+import { ArrowRight } from 'lucide-react';
+import { getHub, SECTIONS } from '../data/studyHubs.js';
 
+// Illustrations already used on the pages they introduce
+const SECTION_IMAGE = {
+  study: { src: 'hero-illustration.png', className: 'object-contain' },
+  culture: { src: 'idioms/water.png', className: 'object-cover object-top rounded-lg' },
+};
+
+// Landing page for a section (Study, Reference, Culture) or a study hub.
 export default function StudyHubPage({ hub, showPage }) {
-  const data = getHub(hub);
+  const section = SECTIONS[hub];
+  const data = section ?? getHub(hub);
   if (!data) return null;
+  const image = SECTION_IMAGE[hub];
+  const linkTo = (page) => ({
+    href: `${import.meta.env.BASE_URL}${page}`,
+    onClick: (e) => {
+      if (e.metaKey || e.ctrlKey || e.shiftKey) return;
+      e.preventDefault();
+      showPage(page);
+    },
+  });
 
   return (
     <div className="max-w-[900px] mx-auto px-5 py-8">
-      <h1 className="text-3xl font-serif font-normal mb-1">
-        {data.accent ? (
-          <>
-            {data.title}{' '}
-            <em className="text-primary not-italic font-medium">{data.accent}</em>
-          </>
-        ) : (
-          <em className="text-primary not-italic font-medium font-serif">{data.title}</em>
+      <div className="flex items-center gap-8 mb-10">
+        <div className="flex-1 min-w-0">
+          <h1 className="text-4xl font-serif font-normal mb-3">
+            {data.title}{data.accent && <> <em className="text-primary-ink not-italic font-medium">{data.accent}</em></>}
+          </h1>
+          <p className="text-base text-muted-foreground leading-relaxed max-w-[60ch]">{data.intro}</p>
+        </div>
+        {image && (
+          <img src={`${import.meta.env.BASE_URL}${image.src}`} alt="" className={`hidden sm:block size-44 shrink-0 ${image.className}`} />
         )}
-      </h1>
-      <Separator className="mb-4" />
-
-      <p className="text-sm text-muted-foreground leading-relaxed max-w-[640px] mb-8">
-        {data.intro}
-      </p>
-
-      <div className="text-[0.75rem] font-semibold tracking-widest uppercase text-muted-foreground mb-3">
-        Choose a tool
       </div>
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+
+      <ul className="border-t border-border">
         {data.tools.map(tool => (
-          <button
-            key={tool.page}
-            onClick={() => showPage(tool.page)}
-            className="group text-left rounded-xl border border-border bg-card p-4 hover:border-primary/50 hover:shadow-sm transition-all cursor-pointer flex items-start gap-3"
-          >
-            <span className="text-2xl leading-none shrink-0 mt-0.5" aria-hidden>{tool.emoji}</span>
-            <span className="flex-1 min-w-0">
-              <span className="flex items-center gap-2">
-                <span className="font-medium text-foreground">{tool.name}</span>
-                {tool.note && (
-                  <span className="text-[0.6rem] font-semibold tracking-wide uppercase text-muted-foreground border border-border rounded-full px-1.5 py-0.5">
-                    {tool.note}
-                  </span>
-                )}
+          <li key={tool.page} className="border-b border-border">
+            <a {...linkTo(tool.page)} className="group flex items-center gap-4 py-4 px-2 -mx-2 rounded-md hover:bg-accent">
+              {tool.emoji && <span className="text-2xl leading-none shrink-0" aria-hidden>{tool.emoji}</span>}
+              <span className="flex-1 min-w-0">
+                <span className="text-lg font-serif group-hover:underline underline-offset-4">{tool.name}</span>
+                {tool.note && <span className="ml-3 text-sm text-muted-foreground">{tool.note}</span>}
+                <span className="block text-sm text-muted-foreground leading-relaxed">{tool.desc}</span>
               </span>
-              <span className="block text-sm text-muted-foreground leading-relaxed mt-0.5">
-                {tool.desc}
-              </span>
-            </span>
-            <span className="text-primary/60 group-hover:text-primary group-hover:translate-x-0.5 transition-all shrink-0 mt-0.5" aria-hidden>→</span>
-          </button>
+              <ArrowRight className="size-5 shrink-0 text-muted-foreground" aria-hidden />
+            </a>
+          </li>
         ))}
-      </div>
+      </ul>
     </div>
   );
 }
